@@ -26,7 +26,20 @@ public final class ChatCommands {
     private static void handle(BotController bot, String[] a) {
         BotConfig cfg = bot.config;
         String arg = a.length > 1 ? a[1] : "";
+        // Inne tryby wyłączają ./aiauto, żeby się ze sobą nie gryzły
         switch (a[0].toLowerCase(Locale.ROOT)) {
+            case "./aipvp", "./aiprogress", "./aiqueue", "./aimode" -> bot.toggle.set(bot, false);
+            default -> {}
+        }
+        switch (a[0].toLowerCase(Locale.ROOT)) {
+            case "./aiauto" -> {
+                if (!arg.equalsIgnoreCase("on") && !arg.equalsIgnoreCase("off")) {
+                    BotController.say("Użycie: ./aiauto <on|off>");
+                    return;
+                }
+                bot.toggle.set(bot, arg.equalsIgnoreCase("on"));
+                BotController.say("Auto włączanie walki: " + (bot.toggle.on() ? "WŁĄCZONE" : "WYŁĄCZONE"));
+            }
             case "./aigui" -> AiBotGui.requestOpen();
             case "./aion" -> bot.enable();
             case "./aioff" -> bot.disable("komenda");
@@ -71,7 +84,7 @@ public final class ChatCommands {
             case "./aiprogress" -> bot.progress(!arg.equalsIgnoreCase("off"));
             case "./aistats" -> BotController.say(bot.learning.stats());
             case "./aigoal" -> goal(cfg, a);
-            default -> BotController.say("Komendy: ./aigui ./aion ./aioff ./aistatus ./aitarget ./aifollow ./aigoal ./aitrust ./aimode ./aiqueue ./aiduel ./aipvp ./aiprogress ./aidebug");
+            default -> BotController.say("Komendy: ./aigui ./aion ./aioff ./aistatus ./aitarget ./aifollow ./aigoal ./aitrust ./aimode ./aiqueue ./aiduel ./aipvp ./aiprogress ./aidebug ./aiauto");
         }
     }
 
