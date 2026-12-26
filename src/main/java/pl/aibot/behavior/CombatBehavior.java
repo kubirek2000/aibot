@@ -27,7 +27,10 @@ public class CombatBehavior implements Behavior {
     private int visibleTicks;
     private final Chase chase = new Chase();
     private BlockPos water, trap;   // wylana woda do zebrania; nasza pajęczyna
-    private long scoopAt, nextTrap;
+    private long scoopAt, nextTrap, nextAttack, nextDrift;
+    private static final double MISS_CHANCE = 0.15;  // 15% ciosów w powietrze
+    private final java.util.Random random = new java.util.Random();
+    private Vec3d drift = Vec3d.ZERO;                // chwiejność celowania
 
     @Override public BotState state() { return BotState.WALKA; }
 
@@ -44,7 +47,7 @@ public class CombatBehavior implements Behavior {
         Vec3d point = Vec3d.ofBottomCenter(lastSeen).add(0, 1, 0);
         BlockHitResult hit = bot.world.raycast(new RaycastContext(bot.player.getEyePos(), point,
                 RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, bot.player));
-        if (hit.getType() == HitResult.Type.BLOCK && bot.breaker.inReach(bot, hit.getBlockPos())
+        if (!bot.config.focus && hit.getType() == HitResult.Type.BLOCK && bot.breaker.inReach(bot, hit.getBlockPos())
                 && bot.breaker.tick(bot, hit.getBlockPos())) return;
         bot.breaker.stop(bot);
         if (chase.go(bot, lastSeen)) last = null; // nikogo tu nie ma
@@ -94,7 +97,7 @@ public class CombatBehavior implements Behavior {
                 new BlockHitResult(top, Direction.UP, floor, false));
         bot.player.swingHand(Hand.MAIN_HAND);
         trap = feet.toImmutable();
-        nextTrap = bot.world.getTime() + 100;
+        nextTrap = bot.world.getTime() + (long) bot.learning.current[2];
         return true;
     }
 
@@ -118,6 +121,9 @@ public class CombatBehavior implements Behavior {
         lastSeen = t.getBlockPos();
         seenAt = bot.world.getTime();
         visibleTicks++;
+        if (t instanceof net.minecraft.entity.player.PlayerEntity rival) {
+            bot.learning.engaged(rival, bot.world.getTime());
+        }
 
         if (water != null && bot.world.getTime() >= scoopAt) { scoop(bot); return; }
 
@@ -144,7 +150,12 @@ public class CombatBehavior implements Behavior {
         ticks++;
 
         double dist = Sensors.reachDistance(bot, t);
-        Look.at(bot.player, aimPoint(bot, t), 25f);
+        if (bot.world.getTime() >= nextDrift) {
+            drift = new Vec3d(random.nextGaussian() * 0.18, random.nextGaussian() * 0.25,
+                    random.nextGaussian() * 0.18);
+            nextDrift = bot.world.getTime() + 6 + random.nextInt(6);
+        }
+        Look.at(bot.player, aimPoint(bot, t).add(drift), 25f);
         boolean ready = bot.player.getAttackCooldownProgress(0.5f) >= 0.95f;
 
         // Krytyk: podskok, a cios dopiero podczas opadania (bez sprintu)
@@ -156,21 +167,23 @@ public class CombatBehavior implements Behavior {
             if (bot.player.isOnGround()) bot.input.jump = true;
         }
 
-        if (dist <= ATTACK_REACH && ready && (!canCrit || falling) && visibleTicks > REACTION && aimingAt(bot, t)) {
-            bot.interaction.attackEntity(bot.player, t);
+        if (dist <= ATTACK_REACH && ready && (!canCrit || falling) && visibleTicks > REACTION && bot.world.getTime() >= nextAttack && aimingAt(bot, t)) {
+            // Czasem pudłuje: macha, ale nie trafia
+            if (random.nextDouble() >= MISS_CHANCE) bot.interaction.attackEntity(bot.player, t);
+            nextAttack = bot.world.getTime() + 8 + random.nextInt(5);
             bot.player.swingHand(Hand.MAIN_HAND);
         }
 
         if (t instanceof CreeperEntity && !ready) {
             bot.navigator.fleeFrom(bot, t.getEntityPos());    // hit & run
-        } else if (dist > 2.6) {
+        } else if (dist > bot.learning.current[1]) {
             bot.navigator.move(bot, t.getEntityPos(), !ready);
         } else if (dist < 1.8) {
             bot.navigator.fleeFrom(bot, t.getEntityPos());
         } else {
             // Uniki: krok w bok, zmiana strony co 1,5 s
             Vec3d to = t.getEntityPos().subtract(bot.player.getEntityPos()).normalize();
-            double s = (ticks / 30) % 2 == 0 ? 1 : -1;
+            double s = (ticks / (int) bot.learning.current[0]) % 2 == 0 ? 1 : -1;
             bot.navigator.move(bot, bot.player.getEntityPos().add(-to.z * s * 2, 0, to.x * s * 2), false);
         }
     }

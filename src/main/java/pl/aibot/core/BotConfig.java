@@ -23,6 +23,8 @@ public class BotConfig {
     public int mineRemaining;
     public boolean breakObstacles = true; // czy wolno wykopywać przeszkody
 
+    public boolean focus;                 // tylko walka: bez kopania i słupków
+
     private final Set<String> trusted = new TreeSet<>();
 
     private Path file() {

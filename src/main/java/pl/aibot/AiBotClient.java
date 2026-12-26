@@ -2,6 +2,7 @@ package pl.aibot;
 
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import pl.aibot.core.BotController;
@@ -13,6 +14,13 @@ public class AiBotClient implements ClientModInitializer {
     public void onInitializeClient() {
         BotController bot = BotController.INSTANCE;
         bot.config.load();
+        bot.learning.load();
+        bot.duels.load();
+
+        // Zaproszenia na duel i komunikaty o meczu (tylko wiadomości systemowe)
+        ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
+            if (!overlay) bot.duels.onMessage(bot, message);
+        });
 
         // false = wiadomość NIE zostaje wysłana na serwer
         ClientSendMessageEvents.ALLOW_CHAT.register(ChatCommands::allow);
@@ -21,6 +29,10 @@ public class AiBotClient implements ClientModInitializer {
 
         // Zdarzenie rozłączenia może przyjść z wątku sieciowego, stąd execute()
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) ->
-                client.execute(() -> bot.disable("rozłączono")));
+                client.execute(() -> {
+                    // W kolejce serwer potrafi przerzucać między arenami: nie wyłączamy się od razu
+                    if (bot.duels.active()) bot.input.releaseAll(client);
+                    else bot.disable("rozłączono");
+                }));
     }
 }

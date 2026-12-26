@@ -19,6 +19,7 @@ final class Chase {
 
     /** Zwraca true, gdy jesteśmy na miejscu. */
     boolean go(BotController bot, BlockPos dest) {
+        if (bot.config.focus) return bot.navigator.goTo(bot, dest, 1.5, true);
         BlockPos feet = bot.player.getBlockPos();
         if (bot.player.isOnGround()) baseY = feet.getY();
         int up = dest.getY() - baseY;

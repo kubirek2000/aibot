@@ -21,7 +21,7 @@ public class RepairBehavior implements Behavior {
 
     @Override
     public boolean canRun(BotController bot) {
-        boolean wanted = needs(bot, repairing ? GOAL : START)
+        boolean wanted = bot.player.getHealth() > 8 && needs(bot, repairing ? GOAL : START)
                 && (bot.player.getOffHandStack().isOf(Items.EXPERIENCE_BOTTLE) || find(bot) >= 0);
         if (!wanted) repairing = false;
         return wanted;

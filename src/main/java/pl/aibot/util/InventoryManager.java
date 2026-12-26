@@ -168,6 +168,24 @@ public class InventoryManager {
         return true;
     }
 
+    private int totemDelay;
+
+    /** Niskie życie: totem do drugiej ręki. Po wyleczeniu wraca tarcza. */
+    public void totem(BotController bot) {
+        if (totemDelay > 0) { totemDelay--; return; }
+        if (bot.player.currentScreenHandler != bot.player.playerScreenHandler) return;
+        float hp = bot.player.getHealth();
+        ItemStack off = bot.player.getOffHandStack();
+        Item wanted;
+        if (hp <= 8 && !off.isOf(Items.TOTEM_OF_UNDYING)) wanted = Items.TOTEM_OF_UNDYING;
+        else if (hp >= 14 && off.isOf(Items.TOTEM_OF_UNDYING)) wanted = Items.SHIELD;
+        else return;
+        int from = best(bot.player.getInventory(), s -> s.isOf(wanted) ? 1 : 0);
+        if (from < 0) return;
+        swap(bot, screenSlot(from), OFFHAND_BUTTON);
+        totemDelay = 4;
+    }
+
     // ---------- wybór na żądanie ----------
 
     public void selectWeapon(BotController bot) {

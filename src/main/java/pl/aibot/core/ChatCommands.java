@@ -48,9 +48,27 @@ public final class ChatCommands {
                 else if (arg.equalsIgnoreCase("remove") && a.length > 2) cfg.untrust(a[2]);
                 BotController.say("Zaufani: " + cfg.trusted() + "  (./aitrust add|remove <nick>)");
             }
+            case "./aifocus" -> {
+                if (!arg.equalsIgnoreCase("on") && !arg.equalsIgnoreCase("off")) {
+                    BotController.say("Użycie: ./aifocus <on|off>");
+                    return;
+                }
+                cfg.focus = arg.equalsIgnoreCase("on");
+                cfg.breakObstacles = !cfg.focus;
+                if (cfg.focus) cfg.goal = BotConfig.Goal.IDLE;
+                BotController.say(cfg.focus ? "Skupienie na walce: WŁĄCZONE"
+                        : "Skupienie na walce: WYŁĄCZONE (zbieranie: ./aigoal auto)");
+            }
+            case "./aiqueue" -> bot.duels.queueCommandLine(bot, rest(a));
+            case "./aiduel" -> bot.duels.duelCommandLine(bot, rest(a));
+            case "./aistats" -> BotController.say(bot.learning.stats());
             case "./aigoal" -> goal(cfg, a);
-            default -> BotController.say("Komendy: ./aion ./aioff ./aistatus ./aitarget ./aifollow ./aigoal ./aitrust");
+            default -> BotController.say("Komendy: ./aion ./aioff ./aistatus ./aitarget ./aifollow ./aigoal ./aitrust ./aiqueue ./aiduel");
         }
+    }
+
+    private static String rest(String[] a) {
+        return String.join(" ", java.util.Arrays.copyOfRange(a, 1, a.length));
     }
 
     private static void goal(BotConfig cfg, String[] a) {

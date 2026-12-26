@@ -13,6 +13,7 @@ import pl.aibot.core.BotController;
 /** Raz na tick skanuje otoczenie: cel, zagrożenie, pociski, creeper. */
 public class Sensors {
     private static final double TARGET_RANGE = 16;
+    private static final double DUEL_RANGE = 96;
 
     public LivingEntity target;        // kogo atakować (wg ustawień)
     public LivingEntity threat;        // najbliższe zagrożenie (także gdy tryb NONE)
@@ -26,7 +27,9 @@ public class Sensors {
         projectile = null;
         fusingCreeper = null;
         enemies = 0;
-        double bestTarget = TARGET_RANGE * TARGET_RANGE, bestThreat = bestTarget;
+        boolean duel = bot.duels.inMatch();
+        double range = duel ? DUEL_RANGE : TARGET_RANGE; // na arenie startuje się daleko od siebie
+        double bestTarget = range * range, bestThreat = bestTarget;
         TargetMode mode = bot.config.targetMode;
 
         for (Entity e : bot.world.getEntities()) {
@@ -44,7 +47,7 @@ public class Sensors {
             if (player) {
                 PlayerEntity other = (PlayerEntity) e;
                 if (other.isCreative() || other.isSpectator()
-                        || bot.config.isTrusted(other.getName().getString())) continue;
+                        || (!duel && bot.config.isTrusted(other.getName().getString()))) continue;
             } else if (!isHostile(e)) {
                 continue;
             }
@@ -60,6 +63,16 @@ public class Sensors {
             boolean allowed = player ? playerEnabled : (mode == TargetMode.MOBS || mode == TargetMode.ALL);
             if (allowed && d < bestTarget) { bestTarget = d; target = living; }
         }
+    }
+
+    /** Czy w promieniu jest żywy gracz, którego można by zaatakować. */
+    public static boolean playerNearby(BotController bot, double range) {
+        for (PlayerEntity p : bot.world.getPlayers()) {
+            if (p == bot.player || !p.isAlive() || p.getHealth() <= 0 || p.isCreative() || p.isSpectator()
+                    || bot.config.isTrusted(p.getName().getString())) continue;
+            if (bot.player.squaredDistanceTo(p) <= range * range) return true;
+        }
+        return false;
     }
 
     /** Neutralne moby liczą się dopiero, gdy same atakują. */

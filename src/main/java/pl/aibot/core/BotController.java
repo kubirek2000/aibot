@@ -22,6 +22,8 @@ public class BotController {
     public final BlockBreaker breaker = new BlockBreaker();
     public final InventoryManager inventory = new InventoryManager();
     public final Sensors sensors = new Sensors();
+    public final Duels duels = new Duels();
+    private int awayTicks;
 
     // Aktualizowane na początku każdego ticku
     public MinecraftClient mc;
@@ -32,6 +34,8 @@ public class BotController {
     private final AutoBehavior auto = new AutoBehavior();
     private final RepairBehavior repair = new RepairBehavior();
     public long retreatUntil;             // do kiedy uciekamy (czas świata)
+    public final Learning learning = new Learning();
+    private int celebrate;
     private boolean enabled;
     private Behavior active;
     private ClientWorld lastWorld;
@@ -60,11 +64,14 @@ public class BotController {
     public void disable(String reason) {
         if (!enabled) return;
         enabled = false;
+        duels.stop(this);
         resetActions();
         say("Bot WYŁĄCZONY (" + reason + ")");
     }
 
-    private void resetActions() {
+    public boolean isEnabled() { return enabled; }
+
+    void resetActions() {
         if (active != null) active.stop(this);
         active = null;
         navigator.reset();
@@ -81,11 +88,21 @@ public class BotController {
         player = client.player;
         world = client.world;
         interaction = client.interactionManager;
-        if (player == null || world == null || interaction == null) return;
+        if (player == null || world == null || interaction == null) {
+            // Zmiana serwera trwa chwilę; po minucie bez gry uznajemy, że to rozłączenie
+            if (duels.active() && ++awayTicks > 1200) disable("rozłączono");
+            return;
+        }
+        awayTicks = 0;
 
-        if (player.getHealth() <= 0) { disable("śmierć postaci"); return; }
-        if (player.isSpectator()) { disable("tryb obserwatora"); return; }
+        if (player.getHealth() <= 0) {
+            if (duels.active()) { duels.botDied(this); return; }
+            learning.botDied(world.getTime()); disable("śmierć postaci"); return;
+        }
+        if (player.isSpectator() && !duels.active()) { disable("tryb obserwatora"); return; }
         if (world != lastWorld) { resetActions(); lastWorld = world; } // zmiana wymiaru/świata
+
+        if (duels.tick(this)) return; // lobby, menu kolejki, czekanie na mecz
 
         // Otwarty ekwipunek lub skrzynia: nie przeszkadzamy graczowi
         if (client.currentScreen instanceof HandledScreen<?> && !auto.ownsScreen()) { resetActions(); return; }
@@ -93,6 +110,24 @@ public class BotController {
         input.clear();
         sensors.update(this);
         if (!player.isUsingItem() && !auto.isCrafting() && !repair.isRepairing()) inventory.tick(this);
+
+        inventory.totem(this);
+
+        // Radość po wygranej: skoki i obroty, gdy nic nam nie grozi
+        if (learning.checkWin(world.getTime())) {
+            celebrate = 40;
+            // Po zabójstwie, gdy w pobliżu nikogo nie ma: koniec polowania na ludzi, tylko chodzimy
+            if (!Sensors.playerNearby(this, 30)) roam();
+        }
+        if (celebrate > 0 && sensors.threat == null) {
+            if (active != null) active.stop(this);
+            active = null;
+            celebrate--;
+            input.jump = true;
+            player.setYaw(player.getYaw() + 27f);
+            input.apply(client);
+            return;
+        }
 
         Behavior next = null;
         for (Behavior b : behaviors) {
@@ -108,12 +143,22 @@ public class BotController {
         input.apply(client);
     }
 
+    private void roam() {
+        if (config.targetMode != BotConfig.TargetMode.PLAYERS && config.targetMode != BotConfig.TargetMode.ALL) return;
+        config.targetMode = BotConfig.TargetMode.NONE;
+        config.goal = BotConfig.Goal.EXPLORE;
+        config.follow = null;
+        if (duels.active()) duels.roam();
+        else say("Nikogo w pobliżu, przestaję atakować graczy (wróć: ./aitarget players)");
+    }
+
     public String status() {
         BotState s = active == null ? BotState.BEZCZYNNY : active.state();
         String target = sensors.target == null || !enabled ? "-" : sensors.target.getName().getString();
         return (enabled ? "włączony" : "wyłączony") + " | stan: " + s + " | cel walki: " + target
                 + " | tryb: " + config.targetMode + " | zadanie: " + config.goal
-                + " | podąża: " + (config.follow == null ? "-" : config.follow);
+                + " | podąża: " + (config.follow == null ? "-" : config.follow)
+                + " | duel/kolejka: " + duels.status();
     }
 
     /** Wiadomość widoczna tylko lokalnie. */
