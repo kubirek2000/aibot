@@ -53,6 +53,7 @@ public class Learning {
 
     private void result(boolean won) {
         opponent = null;
+        pl.aibot.behavior.Brain.end(won);
         trialFights++;
         if (won) { wins++; trialWins++; } else losses++;
         if (trialFights >= TRIAL) {
@@ -67,7 +68,7 @@ public class Learning {
     }
 
     public String stats() {
-        return "Wygrane: " + wins + " | przegrane: " + losses;
+        return "Wygrane: " + wins + " | przegrane: " + losses + " | " + pl.aibot.behavior.Brain.stats();
     }
 
     public void load() {
