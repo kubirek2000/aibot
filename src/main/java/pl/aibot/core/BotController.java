@@ -23,6 +23,7 @@ public class BotController {
     public final InventoryManager inventory = new InventoryManager();
     public final Sensors sensors = new Sensors();
     public final Duels duels = new Duels();
+    public final AutoToggle toggle = new AutoToggle();
     private int awayTicks;
     public String tactic = "-";           // ostatnia decyzja w walce
 
@@ -65,6 +66,7 @@ public class BotController {
     /** Pełny reset: stan, ścieżka, kopanie, używanie przedmiotu i wszystkie klawisze. */
     public void disable(String reason) {
         if (!enabled) return;
+        toggle.set(this, false);
         enabled = false;
         duels.stop(this);
         if (config.pvp) config.targetMode = BotConfig.TargetMode.MOBS;
@@ -101,12 +103,15 @@ public class BotController {
 
         if (player.getHealth() <= 0) {
             if (duels.active()) { duels.botDied(this); return; }
-            learning.botDied(world.getTime()); disable("śmierć postaci"); return;
+            learning.botDied(world.getTime());
+            if (toggle.on()) { toggle.stopFight(this, "śmierć"); player.requestRespawn(); return; }
+            disable("śmierć postaci"); return;
         }
-        if (player.isSpectator() && !duels.active()) { disable("tryb obserwatora"); return; }
+        if (player.isSpectator() && !duels.active() && !toggle.on()) { disable("tryb obserwatora"); return; }
         if (world != lastWorld) { resetActions(); lastWorld = world; } // zmiana wymiaru/świata
 
         if (duels.tick(this)) return; // lobby, menu kolejki, czekanie na mecz
+        if (toggle.tick(this)) return; // ./aiauto: poza meczem nic nie robimy
 
         // Otwarty ekwipunek lub skrzynia: nie przeszkadzamy graczowi
         if (client.currentScreen instanceof HandledScreen<?> && !auto.ownsScreen()) { resetActions(); return; }
