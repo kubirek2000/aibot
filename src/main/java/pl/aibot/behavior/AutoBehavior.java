@@ -13,6 +13,7 @@ import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.Heightmap;
 import pl.aibot.core.*;
 import pl.aibot.core.BotConfig.Goal;
 import pl.aibot.nav.Terrain;
@@ -38,6 +39,11 @@ public class AutoBehavior implements Behavior {
     private int wait, targetTicks, pickupTicks, walkTicks, stepTicks, digFails;
     private boolean awaitingResult, openedTable;
     private String lastMessage = "";
+    private boolean climbing;
+    private int baseY;
+    private static final Predicate<ItemStack> FILLER = s -> s.isOf(Items.COBBLESTONE)
+            || s.isOf(Items.COBBLED_DEEPSLATE) || s.isOf(Items.DIRT) || s.isOf(Items.ANDESITE)
+            || s.isOf(Items.DIORITE) || s.isOf(Items.GRANITE) || s.isOf(Items.NETHERRACK);
 
     @Override public BotState state() { return BotState.AUTO; }
 
@@ -63,6 +69,8 @@ public class AutoBehavior implements Behavior {
             return;
         }
 
+        if (climbing) { climb(bot); return; }
+
         boolean anyPick = count(bot, s -> s.isIn(ItemTags.PICKAXES)) > 0;
         boolean goodPick = count(bot, s -> s.isIn(ItemTags.PICKAXES) && !s.isOf(Items.WOODEN_PICKAXE)
                 && !s.isOf(Items.GOLDEN_PICKAXE)) > 0;
@@ -77,6 +85,7 @@ public class AutoBehavior implements Behavior {
             make(bot, "kamienną siekierę", STONE, 3, 2, new int[]{1, 2, 4}, new int[]{5, 8});
         } else {
             close(bot);
+            if (underground(bot)) { climb(bot); return; }
             announce("Mam kamienne narzędzia. Teraz eksploruję.");
             wander(bot);
         }
@@ -96,6 +105,7 @@ public class AutoBehavior implements Behavior {
 
         if (planks + 4 * count(bot, LOG) < planksNeeded) {
             close(bot);
+            if (underground(bot)) { climb(bot); return; }
             announce("Zbieram drewno (cel: " + name + ")");
             gather(bot, s -> s.isIn(BlockTags.LOGS), false);
         } else if (!wood && count(bot, material) < amount) {
@@ -118,6 +128,79 @@ public class AutoBehavior implements Behavior {
         } else {
             openTable(bot);
         }
+    }
+
+    // ---------- wychodzenie na powierzchnię ----------
+
+    private int surfaceY(BotController bot) {
+        BlockPos p = bot.player.getBlockPos();
+        return bot.world.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, p.getX(), p.getZ());
+    }
+
+    private boolean underground(BotController bot) {
+        return surfaceY(bot) - bot.player.getBlockY() > 4;
+    }
+
+    /** Słupek: wykop nad głową, podskocz, postaw blok pod sobą. */
+    private void climb(BotController bot) {
+        if (!climbing) {
+            climbing = true;
+            baseY = bot.player.getBlockY();
+            announce("Wychodzę na powierzchnię");
+        }
+        if (bot.player.isOnGround()) {
+            if (bot.player.getBlockY() >= surfaceY(bot)) { climbing = false; bot.breaker.stop(bot); return; }
+            baseY = bot.player.getBlockY();
+        }
+
+        if (count(bot, FILLER) == 0) { // najpierw zdobądź materiał ze ścian
+            gather(bot, st -> st.isOf(Blocks.STONE) || st.isOf(Blocks.DIRT) || st.isOf(Blocks.DEEPSLATE), false);
+            return;
+        }
+
+        BlockPos base = new BlockPos(bot.player.getBlockX(), baseY, bot.player.getBlockZ());
+        for (BlockPos p : new BlockPos[]{base.up(2), base.up(3)}) {
+            if (!bot.world.getBlockState(p).getFluidState().isEmpty()) { // woda lub lawa: inne miejsce
+                climbing = false;
+                wander(bot);
+                return;
+            }
+            if (!Terrain.passable(bot.world, p)) {
+                if (!bot.breaker.tick(bot, p)) { climbing = false; wander(bot); }
+                return;
+            }
+        }
+        bot.breaker.stop(bot);
+
+        Vec3d center = Vec3d.ofBottomCenter(base);
+        if (bot.player.isOnGround()
+                && Math.hypot(center.x - bot.player.getX(), center.z - bot.player.getZ()) > 0.25) {
+            bot.navigator.move(bot, center, false);
+            return;
+        }
+        if (!selectFiller(bot)) return;
+        bot.player.setPitch(90f);
+        bot.input.jump = true;
+        if (bot.player.getY() >= baseY + 1.0 && bot.world.getBlockState(base).isReplaceable()) {
+            BlockPos floor = base.down();
+            bot.interaction.interactBlock(bot.player, Hand.MAIN_HAND,
+                    new BlockHitResult(Vec3d.ofBottomCenter(base), Direction.UP, floor, false));
+            bot.player.swingHand(Hand.MAIN_HAND);
+        }
+    }
+
+    private boolean selectFiller(BotController bot) {
+        for (int i = 0; i < 36; i++) {
+            if (!FILLER.test(bot.player.getInventory().getStack(i))) continue;
+            if (i >= 9) {
+                click(bot, i, 8, SlotActionType.SWAP);
+                wait = 5;
+                return false;
+            }
+            bot.player.getInventory().setSelectedSlot(i);
+            return true;
+        }
+        return false;
     }
 
     // ---------- crafting ----------
@@ -327,6 +410,7 @@ public class AutoBehavior implements Behavior {
         close(bot);
         awaitingResult = false;
         wait = 0;
+        climbing = false;
         step = null;
         target = null;
         wander = null;
