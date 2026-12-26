@@ -67,6 +67,13 @@ public class Duels {
     private boolean autoAccept = true;
 
     private Phase phase = Phase.OFF;
+
+    /** Tryby do przycisków, klawiszy i samodzielnego wyboru. */
+    static final String[] MODES = {"Sword", "Axe", "UHC", "NoDebuff", "SMP"};
+    private boolean autoMode;            // true: bot sam wybiera tryb przed każdą kolejką
+    private final java.util.Map<String, int[]> modeStats = new java.util.HashMap<>(); // {mecze, wygrane}
+    private final java.util.Set<String> missingModes = new java.util.HashSet<>();   // nie ma ich w menu
+    private final java.util.Random random = new java.util.Random();
     private boolean looping;             // true: po meczu wchodzimy do kolejki od nowa
     private long now, since;             // własny licznik ticków; kiedy zaczęła się faza
     private String pendingCommand;       // komenda akceptująca, czeka na wysłanie
@@ -111,7 +118,49 @@ public class Duels {
     String acceptCommand() { return acceptCommand; }
     boolean autoAccept()   { return autoAccept; }
 
+    /** Wejście na tryb przez kliknięcie miecza. "auto" = bot wybiera sam. */
+    void joinMode(BotController bot, String mode) {
+        if (MinecraftClient.getInstance().player == null) return;
+        if (mode.isBlank()) {
+            BotController.say("Użycie: ./aimode <" + String.join("|", MODES) + "|auto|off>");
+            return;
+        }
+        if (mode.equalsIgnoreCase("off")) { queueCommandLine(bot, "off"); return; }
+        if (inMatch()) { BotController.say("Trwa mecz, tryb zmienisz po nim"); return; }
+        if (active()) stop(bot);
+        boolean auto = mode.equalsIgnoreCase("auto");
+        useQueue("@miecz", auto ? "" : mode);
+        autoMode = auto;
+        missingModes.clear();
+        queueCommandLine(bot, "");
+    }
+
+    /** Najpierw próbuje każdego trybu, potem zwykle wybiera ten z najlepszym procentem wygranych. */
+    private String pickMode() {
+        List<String> open = new ArrayList<>();
+        for (String m : MODES) if (!missingModes.contains(m)) open.add(m);
+        if (open.isEmpty()) return "";
+        for (String m : open) if (!modeStats.containsKey(m)) return m;
+        if (random.nextDouble() < 0.25) return open.get(random.nextInt(open.size()));
+        String best = open.get(0);
+        for (String m : open) if (score(m) > score(best)) best = m;
+        return best;
+    }
+
+    private double score(String mode) {
+        int[] s = modeStats.get(mode);
+        return (s[1] + 1.0) / (s[0] + 2.0);
+    }
+
+    void result(boolean won) {
+        int[] s = modeStats.get(choice);
+        if (phase == Phase.OFF || s == null || !won) return;
+        s[1]++;
+        save();
+    }
+
     void useQueue(String command, String path) {
+        autoMode = false;
         queueCommand = command;
         choice = path;
         save();
@@ -150,7 +199,7 @@ public class Duels {
             rest = args.length > 1 ? args[1].trim() : "";
             save();
         }
-        if (!rest.isEmpty()) { choice = rest; save(); }
+        if (!rest.isEmpty()) { choice = rest; autoMode = false; save(); }
         if (MinecraftClient.getInstance().player == null) return;
         bot.enable();
         begin(bot);
@@ -332,6 +381,10 @@ public class Duels {
 
     private void join(BotController bot) {
         stopRoaming(bot);
+        if (autoMode) {
+            choice = pickMode();
+            BotController.say("Wybieram tryb: " + choice);
+        }
         List<String> list = new ArrayList<>();
         for (String s : choice.split(">")) if (!s.isBlank()) list.add(s.trim());
         steps = list;
@@ -409,6 +462,10 @@ public class Duels {
             }
         }
         bot.player.closeHandledScreen();
+        if (autoMode) { // tego trybu nie ma na serwerze: próbujemy następnego
+            missingModes.add(choice);
+            if (missingModes.size() < MODES.length) { join(bot); return; }
+        }
         stop(bot);
         BotController.say("Nie wiem, co kliknąć. W menu jest: " + String.join(", ", names));
         BotController.say("Wpisz np. ./aiqueue <nazwa> albo ./aiqueue <nazwa> > <druga nazwa>");
@@ -422,6 +479,7 @@ public class Duels {
         stopRoaming(bot);
         bot.resetActions();
         bot.config.targetMode = BotConfig.TargetMode.PLAYERS;
+        if (!choice.isEmpty()) modeStats.computeIfAbsent(choice, k -> new int[2])[0]++;
         set(Phase.MATCH);
         BotController.say("Mecz się zaczął");
     }
@@ -442,6 +500,7 @@ public class Duels {
     void stop(BotController bot) {
         phase = Phase.OFF;
         looping = false;
+        autoMode = false;
         pendingCommand = null;
         opponent = null;
         roaming = false;
@@ -480,6 +539,11 @@ public class Duels {
         choice = p.getProperty("choice", choice);
         acceptCommand = p.getProperty("accept", acceptCommand);
         autoAccept = Boolean.parseBoolean(p.getProperty("autoAccept", "" + autoAccept));
+        for (String key : p.stringPropertyNames()) {
+            if (!key.startsWith("mode.")) continue;
+            String[] v = p.getProperty(key).split(",");
+            modeStats.put(key.substring(5), new int[]{Integer.parseInt(v[0]), Integer.parseInt(v[1])});
+        }
     }
 
     void save() {
@@ -488,6 +552,7 @@ public class Duels {
         p.setProperty("choice", choice);
         p.setProperty("accept", acceptCommand);
         p.setProperty("autoAccept", "" + autoAccept);
+        modeStats.forEach((m, s) -> p.setProperty("mode." + m, s[0] + "," + s[1]));
         try (var out = Files.newBufferedWriter(file())) {
             p.store(out, "aibot");
         } catch (IOException e) {
