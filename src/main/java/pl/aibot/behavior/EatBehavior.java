@@ -19,6 +19,9 @@ public class EatBehavior implements Behavior {
         float hp = bot.player.getHealth();
         int food = bot.player.getHungerManager().getFoodLevel();
         LivingEntity t = bot.sensors.threat;
+        // W walce leczy się wcześniej (złote jabłko, mikstura)
+        if (hp <= 12 && !bot.player.hasStatusEffect(net.minecraft.entity.effect.StatusEffects.REGENERATION)
+                && bot.inventory.hasHeal(bot)) return true;
         // Wróg tuż obok i zdrowie w normie: najpierw walka
         if (t != null && hp > 8 && bot.player.squaredDistanceTo(t) < 16) return false;
         if (hp <= 8 && bot.inventory.hasHeal(bot)) return true;
@@ -28,7 +31,7 @@ public class EatBehavior implements Behavior {
     @Override
     public void tick(BotController bot) {
         if (!eating) {
-            boolean healing = bot.player.getHealth() <= 8 && bot.inventory.hasHeal(bot);
+            boolean healing = bot.player.getHealth() <= 12 && bot.inventory.hasHeal(bot);
             if (!bot.inventory.selectConsumable(bot, healing)) { retryDelay = 20; return; }
             bot.interaction.interactItem(bot.player, Hand.MAIN_HAND);
             if (!bot.player.isUsingItem()) { retryDelay = 20; return; }

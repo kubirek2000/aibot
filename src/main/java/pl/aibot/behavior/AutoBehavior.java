@@ -2,6 +2,10 @@ package pl.aibot.behavior;
 
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityType;
+import net.minecraft.entity.LivingEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.registry.tag.BlockTags;
@@ -18,6 +22,7 @@ import pl.aibot.core.*;
 import pl.aibot.core.BotConfig.Goal;
 import pl.aibot.nav.Terrain;
 import pl.aibot.util.Look;
+import pl.aibot.util.Sensors;
 
 import java.util.HashSet;
 import java.util.Random;
@@ -70,6 +75,9 @@ public class AutoBehavior implements Behavior {
         }
 
         if (climbing) { climb(bot); return; }
+
+        LivingEntity prey = needsFood(bot) && !underground(bot) ? findPrey(bot) : null;
+        if (prey != null) { hunt(bot, prey); return; }
 
         boolean anyPick = count(bot, s -> s.isIn(ItemTags.PICKAXES)) > 0;
         boolean goodPick = count(bot, s -> s.isIn(ItemTags.PICKAXES) && !s.isOf(Items.WOODEN_PICKAXE)
@@ -127,6 +135,47 @@ public class AutoBehavior implements Behavior {
             craft(bot, materialCells, material, stickCells, STICK);
         } else {
             openTable(bot);
+        }
+    }
+
+    // ---------- polowanie ----------
+
+    private boolean needsFood(BotController bot) {
+        boolean armed = count(bot, st -> st.isIn(ItemTags.SWORDS)) > 0;
+        boolean hungry = bot.player.getHungerManager().getFoodLevel() <= 14;
+        return (armed || hungry)
+                && count(bot, st -> st.contains(DataComponentTypes.FOOD) && !st.isOf(Items.ROTTEN_FLESH)) < 4;
+    }
+
+    /** Tylko dorosłe krowy, świnie i owce w promieniu 32 kratek. */
+    private LivingEntity findPrey(BotController bot) {
+        LivingEntity found = null;
+        double top = 32 * 32;
+        for (Entity e : bot.world.getEntities()) {
+            if (!(e instanceof LivingEntity animal) || !animal.isAlive() || animal.isBaby()) continue;
+            EntityType<?> type = animal.getType();
+            if (type != EntityType.COW && type != EntityType.PIG && type != EntityType.SHEEP) continue;
+            double d = bot.player.squaredDistanceTo(animal);
+            if (d < top) { top = d; found = animal; }
+        }
+        return found;
+    }
+
+    private void hunt(BotController bot, LivingEntity prey) {
+        close(bot);
+        announce("Poluję na jedzenie");
+        bot.breaker.stop(bot);
+        if (Sensors.reachDistance(bot, prey) > 2.7 || !bot.player.canSee(prey)) {
+            bot.navigator.goTo(bot, prey.getBlockPos(), 1.5, true);
+            return;
+        }
+        bot.inventory.selectWeapon(bot);
+        float error = Look.at(bot.player, prey.getBoundingBox().getCenter(), 35f);
+        if (error < 8f && bot.player.getAttackCooldownProgress(0.5f) >= 0.95f) {
+            bot.interaction.attackEntity(bot.player, prey);
+            bot.player.swingHand(Hand.MAIN_HAND);
+            pickup = prey.getBlockPos(); // po zabiciu podchodzimy po mięso
+            pickupTicks = 30;
         }
     }
 

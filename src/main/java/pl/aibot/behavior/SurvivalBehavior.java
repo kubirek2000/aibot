@@ -1,6 +1,10 @@
 package pl.aibot.behavior;
 
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.item.Item;
+import net.minecraft.item.Items;
+import net.minecraft.screen.slot.SlotActionType;
+import net.minecraft.util.Hand;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 import pl.aibot.core.*;
@@ -9,11 +13,13 @@ import pl.aibot.util.Look;
 
 /** Najwyższy priorytet: lawa, ogień, tonięcie, duszenie, creeper, ucieczka przy niskim HP. */
 public class SurvivalBehavior implements Behavior {
+    private int waterTicks; // > 0: wylaliśmy wodę i czekamy, żeby ją zebrać
+
     @Override public BotState state() { return BotState.PRZETRWANIE; }
 
     @Override
     public boolean canRun(BotController bot) {
-        return burning(bot) || drowning(bot) || bot.player.isInsideWall()
+        return waterTicks > 0 || canDouse(bot) || burning(bot) || drowning(bot) || bot.player.isInsideWall()
                 || bot.sensors.fusingCreeper != null || mustRetreat(bot);
     }
 
@@ -29,13 +35,22 @@ public class SurvivalBehavior implements Behavior {
 
     private boolean mustRetreat(BotController bot) {
         LivingEntity t = bot.sensors.threat;
-        return t != null && bot.player.getHealth() <= 8 && bot.player.squaredDistanceTo(t) < 49;
+        return t != null && !bot.inventory.hasHeal(bot) && bot.player.getHealth() <= 8 && bot.player.squaredDistanceTo(t) < 49;
     }
 
     @Override
     public void tick(BotController bot) {
         if (!bot.player.isInsideWall()) bot.breaker.stop(bot);
-        if (bot.sensors.fusingCreeper != null) {
+        if (waterTicks > 0) { // po chwili zbieramy wodę z powrotem do wiadra
+            bot.player.setPitch(90f);
+            if (--waterTicks == 0 && hold(bot, Items.BUCKET)) bot.interaction.interactItem(bot.player, Hand.MAIN_HAND);
+        } else if (canDouse(bot)) {
+            if (hold(bot, Items.WATER_BUCKET)) {
+                bot.player.setPitch(90f);
+                bot.interaction.interactItem(bot.player, Hand.MAIN_HAND);
+                waterTicks = 15;
+            }
+        } else if (bot.sensors.fusingCreeper != null) {
             bot.navigator.fleeFrom(bot, bot.sensors.fusingCreeper.getEntityPos());
         } else if (bot.player.isInsideWall()) {
             BlockPos head = BlockPos.ofFloored(bot.player.getEyePos());
@@ -61,6 +76,30 @@ public class SurvivalBehavior implements Behavior {
         }
     }
 
+    private boolean canDouse(BotController bot) {
+        return bot.player.isOnFire() && !bot.player.isInLava() && !bot.player.isTouchingWater()
+                && bot.player.isOnGround() && bot.world.getRegistryKey() != net.minecraft.world.World.NETHER
+                && find(bot, Items.WATER_BUCKET) >= 0;
+    }
+
+    private int find(BotController bot, Item item) {
+        for (int i = 0; i < 36; i++) if (bot.player.getInventory().getStack(i).isOf(item)) return i;
+        return -1;
+    }
+
+    /** Bierze przedmiot do ręki; z plecaka najpierw przenosi go na slot 8. */
+    private boolean hold(BotController bot, Item item) {
+        int slot = find(bot, item);
+        if (slot < 0) return false;
+        if (slot >= 9) {
+            bot.interaction.clickSlot(bot.player.playerScreenHandler.syncId, slot, 7,
+                    SlotActionType.SWAP, bot.player);
+            slot = 7;
+        }
+        bot.player.getInventory().setSelectedSlot(slot);
+        return true;
+    }
+
     private BlockPos nearest(BotController bot, boolean water) {
         BlockPos origin = bot.player.getBlockPos();
         BlockPos found = null;
@@ -73,5 +112,5 @@ public class SurvivalBehavior implements Behavior {
         return found;
     }
 
-    @Override public void stop(BotController bot) { bot.breaker.stop(bot); }
+    @Override public void stop(BotController bot) { bot.breaker.stop(bot); waterTicks = 0; }
 }
