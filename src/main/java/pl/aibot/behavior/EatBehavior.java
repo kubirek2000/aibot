@@ -21,7 +21,7 @@ public class EatBehavior implements Behavior {
         float hp = bot.player.getHealth();
         if (hp <= 10 && !recovering && bot.inventory.hasHeal(bot)) { recovering = true; portions = 0; }
         if (recovering) {
-            if ((portions < 2 || hp < 12) && bot.inventory.hasHeal(bot)) return true;
+            if ((portions < 2 || (!bot.config.pvp && hp < 12)) && bot.inventory.hasHeal(bot)) return true;
             recovering = false;
             bot.retreatUntil = bot.world.getTime() + 100; // po leczeniu 5 s ucieczki
         }
@@ -29,7 +29,7 @@ public class EatBehavior implements Behavior {
         int food = bot.player.getHungerManager().getFoodLevel();
         LivingEntity t = bot.sensors.threat;
         // W walce leczy się wcześniej (złote jabłko, mikstura)
-        if (hp <= 12 && !bot.player.hasStatusEffect(net.minecraft.entity.effect.StatusEffects.REGENERATION)
+        if (!bot.config.pvp && hp <= 12 && !bot.player.hasStatusEffect(net.minecraft.entity.effect.StatusEffects.REGENERATION)
                 && bot.inventory.hasHeal(bot)) return true;
         // Wróg tuż obok i zdrowie w normie: najpierw walka
         if (t != null && hp > 8 && bot.player.squaredDistanceTo(t) < 16) return false;
@@ -40,7 +40,7 @@ public class EatBehavior implements Behavior {
     /** Gapple na zapas w meczu, gdy przeciwnik jest jeszcze daleko. */
     private boolean preGap(BotController bot) {
         LivingEntity t = bot.sensors.threat;
-        return bot.duels.inMatch()
+        return (bot.duels.inMatch() || bot.config.pvp)
                 && !bot.player.hasStatusEffect(net.minecraft.entity.effect.StatusEffects.ABSORPTION)
                 && (t == null || bot.player.squaredDistanceTo(t) > 64)
                 && SurvivalBehavior.find(bot, net.minecraft.item.Items.GOLDEN_APPLE) >= 0;
@@ -57,9 +57,9 @@ public class EatBehavior implements Behavior {
             ticks = 0;
         }
         if (!bot.player.isUsingItem() || ++ticks > 80) {
-            if (recovering && ticks >= 30) portions++; // porcja zjedzona do końca
+            if (recovering && ticks >= 25) portions++; // porcja zjedzona do końca
             stop(bot);
-            retryDelay = 10;
+            retryDelay = recovering ? 1 : 10; // drugie jabłko od razu
             return;
         }
         bot.input.use = true; // trzymamy PPM, inaczej gra przerwie jedzenie

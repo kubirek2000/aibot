@@ -43,7 +43,7 @@ public class SurvivalBehavior implements Behavior {
     private boolean mustRetreat(BotController bot) {
         LivingEntity t = bot.sensors.threat;
         // Z graczem, którego atakujemy, walczymy do końca (s-tap zamiast ucieczki)
-        if (bot.sensors.target instanceof net.minecraft.entity.player.PlayerEntity) return false;
+        if (bot.sensors.target instanceof net.minecraft.entity.player.PlayerEntity || bot.config.pvp) return false;
         return t != null && !bot.inventory.hasHeal(bot) && bot.player.getHealth() <= 8 && bot.player.squaredDistanceTo(t) < 49;
     }
 

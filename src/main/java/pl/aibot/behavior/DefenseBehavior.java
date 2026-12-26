@@ -27,7 +27,14 @@ public class DefenseBehavior implements Behavior {
         if (t == null) return false;
         // Przeciwnik napina łuk lub ładuje kuszę/trójząb
         if (t.isUsingItem() && isRanged(t.getActiveItem())) return true;
-        if (t instanceof net.minecraft.entity.player.PlayerEntity) return false; // liczy się strafe i s-tap
+        if (t instanceof net.minecraft.entity.player.PlayerEntity) {
+            // Tarcza, gdy skacze na kryta albo mamy mało HP; nigdy przeciw siekierze (zbiłby ją)
+            if (t.getMainHandStack().isIn(net.minecraft.registry.tag.ItemTags.AXES) || t.isBlocking()
+                    || Sensors.reachDistance(bot, t) >= 3.5
+                    || (t.isOnGround() && bot.player.getHealth() > 10)) return false;
+            bot.inventory.selectWeapon(bot);
+            return bot.player.getAttackCooldownProgress(0.5f) < 0.8f;
+        }
         if (Sensors.reachDistance(bot, t) >= 3.5) return false;
         bot.inventory.selectWeapon(bot); // cooldown liczymy dla broni
         return bot.player.getAttackCooldownProgress(0.5f) < 0.9f;

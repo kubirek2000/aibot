@@ -67,6 +67,8 @@ public class BotController {
         if (!enabled) return;
         enabled = false;
         duels.stop(this);
+        if (config.pvp) config.targetMode = BotConfig.TargetMode.MOBS;
+        config.pvp = false;
         resetActions();
         say("Bot WYŁĄCZONY (" + reason + ")");
     }
@@ -146,12 +148,45 @@ public class BotController {
     }
 
     private void roam() {
+        if (config.pvp) return; // w ./aipvp dalej szukamy ludzi
         if (config.targetMode != BotConfig.TargetMode.PLAYERS && config.targetMode != BotConfig.TargetMode.ALL) return;
         config.targetMode = BotConfig.TargetMode.NONE;
         config.goal = BotConfig.Goal.EXPLORE;
         config.follow = null;
         if (duels.active()) duels.roam();
         else say("Nikogo w pobliżu, przestaję atakować graczy (wróć: ./aitarget players)");
+    }
+
+    /** Jedna komenda: tylko gracze, tylko walka i wszystko, co w niej pomaga. */
+    public void pvp(boolean on) {
+        if (on) {
+            duels.stop(this);
+            enable();
+            config.follow = null;
+            config.focus = false;          // w pościgu wolno kopać i budować słupek
+            config.breakObstacles = true;
+        }
+        config.pvp = on;
+        if (on) config.progress = false;
+        config.targetMode = on ? BotConfig.TargetMode.PLAYERS : BotConfig.TargetMode.MOBS;
+        config.goal = BotConfig.Goal.IDLE;
+        say(on ? "Tryb PvP: WŁĄCZONY (wyłącz: ./aipvp off)" : "Tryb PvP: WYŁĄCZONY");
+    }
+
+    /** Zbieranie jedzenia i sprzętu; z graczami nie walczy. */
+    public void progress(boolean on) {
+        if (on) {
+            duels.stop(this);
+            enable();
+            config.pvp = false;
+            config.follow = null;
+            config.focus = false;
+            config.breakObstacles = true;
+            config.targetMode = BotConfig.TargetMode.MOBS;
+        }
+        config.progress = on;
+        config.goal = on ? BotConfig.Goal.AUTO : BotConfig.Goal.IDLE;
+        say(on ? "Tryb progresu: WŁĄCZONY (wyłącz: ./aiprogress off)" : "Tryb progresu: WYŁĄCZONY");
     }
 
     public String status() {

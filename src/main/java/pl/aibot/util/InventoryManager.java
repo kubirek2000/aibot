@@ -217,6 +217,10 @@ public class InventoryManager {
     public boolean selectConsumable(BotController bot, boolean healing) {
         PlayerInventory inv = bot.player.getInventory();
         int slot = best(inv, healing ? this::healScore : this::foodScore);
+        if (healing && bot.config.pvp) { // w PvP najpierw złote jabłka
+            int apple = best(inv, s -> s.isOf(Items.GOLDEN_APPLE) ? 2 : s.isOf(Items.ENCHANTED_GOLDEN_APPLE) ? 1 : 0);
+            if (apple >= 0) slot = apple;
+        }
         if (slot < 0) return false;
         if (slot >= 9) {
             if (bot.player.currentScreenHandler != bot.player.playerScreenHandler) return false;

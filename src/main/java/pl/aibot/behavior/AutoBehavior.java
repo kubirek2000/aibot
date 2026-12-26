@@ -6,11 +6,15 @@ import net.minecraft.component.DataComponentTypes;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.EquipmentSlot;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.registry.tag.BlockTags;
 import net.minecraft.registry.tag.ItemTags;
+import net.minecraft.screen.AbstractFurnaceScreenHandler;
 import net.minecraft.screen.CraftingScreenHandler;
+import net.minecraft.screen.EnchantmentScreenHandler;
 import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
@@ -46,6 +50,26 @@ public class AutoBehavior implements Behavior {
     private String lastMessage = "";
     private boolean climbing;
     private int baseY;
+    private BlockPos furnace;
+    private boolean openedFurnace;
+    private static final int MIN_LEVEL = 8;   // bez biblioteczek stół daje najwyżej poziom 8
+    private BlockPos enchantTable;
+    private boolean openedEnchant, enchanting, enchanted;
+    private long enchantRetry, nextTableScan;
+    private static final Predicate<ItemStack> LAPIS = s -> s.isOf(Items.LAPIS_LAZULI);
+    private static final Predicate<ItemStack> CANE = s -> s.isOf(Items.SUGAR_CANE);
+    private static final Predicate<ItemStack> PAPER = s -> s.isOf(Items.PAPER);
+    private static final Predicate<ItemStack> LEATHER = s -> s.isOf(Items.LEATHER);
+    private static final Predicate<ItemStack> BOOK = s -> s.isOf(Items.BOOK);
+    private static final Predicate<ItemStack> OBSIDIAN = s -> s.isOf(Items.OBSIDIAN);
+    private int floorY = Integer.MIN_VALUE; // poziom, na którym zamiast schodów kopiemy tunel
+    private static final Predicate<ItemStack> IRON = s -> s.isOf(Items.IRON_INGOT);
+    private static final Predicate<ItemStack> DIAMOND = s -> s.isOf(Items.DIAMOND);
+    private static final Predicate<ItemStack> RAW_IRON = s -> s.isOf(Items.RAW_IRON);
+    private static final Predicate<ItemStack> RAW_MEAT = s -> s.isOf(Items.BEEF) || s.isOf(Items.PORKCHOP)
+            || s.isOf(Items.MUTTON);
+    private static final Predicate<ItemStack> FUEL = s -> s.isOf(Items.COAL) || s.isOf(Items.CHARCOAL)
+            || s.isIn(ItemTags.PLANKS);
     private static final Predicate<ItemStack> FILLER = s -> s.isOf(Items.COBBLESTONE)
             || s.isOf(Items.COBBLED_DEEPSLATE) || s.isOf(Items.DIRT) || s.isOf(Items.ANDESITE)
             || s.isOf(Items.DIORITE) || s.isOf(Items.GRANITE) || s.isOf(Items.NETHERRACK);
@@ -58,15 +82,16 @@ public class AutoBehavior implements Behavior {
     }
 
     /** Trwa układanie składników: nie wolno w tym czasie porządkować ekwipunku. */
-    public boolean isCrafting() { return awaitingResult || openedTable; }
+    public boolean isCrafting() { return awaitingResult || openedTable || openedFurnace || openedEnchant || enchanting; }
 
     /** Czy otwarty ekran stołu należy do bota. */
-    public boolean ownsScreen() { return openedTable; }
+    public boolean ownsScreen() { return openedTable || openedFurnace || openedEnchant; }
 
     @Override
     public void tick(BotController bot) {
         if (wait > 0) { wait--; return; }
         if (awaitingResult) { takeResult(bot); return; }
+        floorY = Integer.MIN_VALUE;
 
         if (pickupTicks > 0) {
             pickupTicks--;
@@ -92,11 +117,388 @@ public class AutoBehavior implements Behavior {
         } else if (count(bot, s -> s.isIn(ItemTags.AXES)) == 0) {
             make(bot, "kamienną siekierę", STONE, 3, 2, new int[]{1, 2, 4}, new int[]{5, 8});
         } else {
+            if (bot.config.progress) { progress(bot); return; }
             close(bot);
             if (underground(bot)) { climb(bot); return; }
             announce("Mam kamienne narzędzia. Teraz eksploruję.");
             wander(bot);
         }
+    }
+
+    // ---------- progres: żelazo i diamenty ----------
+
+    private void progress(BotController bot) {
+        boolean ironPick = owns(bot, Items.IRON_PICKAXE) || owns(bot, Items.DIAMOND_PICKAXE)
+                || owns(bot, Items.NETHERITE_PICKAXE);
+        if (!ironPick) {
+            ingots(bot, "żelazny kilof", Items.IRON_PICKAXE, 3, new int[]{1, 2, 3}, 2, new int[]{5, 8});
+        } else if (!owns(bot, Items.SHIELD)) {
+            if (count(bot, IRON) < 1) smeltIron(bot, 1);
+            else if (wood(bot, 6)) {
+                if (count(bot, PLANK) < 6) planks(bot);
+                else tableCraft(bot, "tarczę", new int[]{2}, IRON, new int[]{1, 3, 4, 5, 6, 8}, PLANK);
+            }
+        } else if (!sword(bot)) {
+            gems(bot, "diamentowy miecz", 2, new int[]{2, 5}, 1, new int[]{8});
+        } else if (!owns(bot, Items.DIAMOND_PICKAXE) && !owns(bot, Items.NETHERITE_PICKAXE)) {
+            gems(bot, "diamentowy kilof", 3, new int[]{1, 2, 3}, 2, new int[]{5, 8});
+        } else if (!owns(bot, Items.DIAMOND_CHESTPLATE) && !owns(bot, Items.NETHERITE_CHESTPLATE)) {
+            gems(bot, "diamentowy napierśnik", 8, new int[]{1, 3, 4, 5, 6, 7, 8, 9}, 0, null);
+        } else if (!owns(bot, Items.DIAMOND_LEGGINGS) && !owns(bot, Items.NETHERITE_LEGGINGS)) {
+            gems(bot, "diamentowe spodnie", 7, new int[]{1, 2, 3, 4, 6, 7, 9}, 0, null);
+        } else if (!owns(bot, Items.DIAMOND_HELMET) && !owns(bot, Items.NETHERITE_HELMET)) {
+            gems(bot, "diamentowy hełm", 5, new int[]{1, 2, 3, 4, 6}, 0, null);
+        } else if (!owns(bot, Items.DIAMOND_BOOTS) && !owns(bot, Items.NETHERITE_BOOTS)) {
+            gems(bot, "diamentowe buty", 4, new int[]{4, 6, 7, 9}, 0, null);
+        } else if (!owns(bot, Items.DIAMOND_AXE) && !owns(bot, Items.NETHERITE_AXE)) {
+            gems(bot, "diamentową siekierę", 3, new int[]{1, 2, 4}, 2, new int[]{5, 8});
+        } else if (!enchant(bot)) {
+            close(bot);
+            if (underground(bot)) { climb(bot); return; }
+            announce("Mam pełny sprzęt. Możesz włączyć ./aipvp");
+            wander(bot);
+        }
+    }
+
+    private boolean sword(BotController bot) {
+        return owns(bot, Items.DIAMOND_SWORD) || owns(bot, Items.NETHERITE_SWORD);
+    }
+
+    /** W ekwipunku, na sobie albo w drugiej ręce. */
+    private boolean owns(BotController bot, Item item) {
+        if (count(bot, s -> s.isOf(item)) > 0 || bot.player.getOffHandStack().isOf(item)) return true;
+        for (EquipmentSlot slot : new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST,
+                EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
+            if (bot.player.getEquippedStack(slot).isOf(item)) return true;
+        }
+        return false;
+    }
+
+    /** Czy mamy zapas drewna (w deskach); jeśli nie, idziemy je zebrać. */
+    private boolean wood(BotController bot, int planks) {
+        if (count(bot, PLANK) + 4 * count(bot, LOG) >= planks) return true;
+        close(bot);
+        if (underground(bot)) { climb(bot); return false; }
+        announce("Zbieram drewno na zapas");
+        gather(bot, s -> s.isIn(BlockTags.LOGS), false);
+        return false;
+    }
+
+    private void planks(BotController bot) {
+        close(bot);
+        craft(bot, new int[]{1}, LOG, null, null);
+    }
+
+    private void ingots(BotController bot, String name, Item result, int amount, int[] cells,
+                        int sticks, int[] stickCells) {
+        if (count(bot, IRON) < amount) { smeltIron(bot, amount); return; }
+        if (sticks(bot, sticks)) tableCraft(bot, name, cells, IRON, stickCells, STICK);
+    }
+
+    private void gems(BotController bot, String name, int amount, int[] cells, int sticks, int[] stickCells) {
+        if (count(bot, DIAMOND) < amount) {
+            close(bot);
+            // Przed zejściem pod ziemię: zapas drewna na stół i patyki
+            if (!underground(bot) && !wood(bot, 24)) return;
+            announce("Kopię diamenty (cel: " + name + ")");
+            floorY = -54;
+            gather(bot, s -> s.isOf(Blocks.DIAMOND_ORE) || s.isOf(Blocks.DEEPSLATE_DIAMOND_ORE), true);
+            return;
+        }
+        if (sticks == 0 || sticks(bot, sticks)) {
+            tableCraft(bot, name, cells, DIAMOND, stickCells, stickCells == null ? null : STICK);
+        }
+    }
+
+    private boolean sticks(BotController bot, int amount) {
+        if (count(bot, STICK) >= amount) return true;
+        if (!wood(bot, 2)) return false;
+        if (count(bot, PLANK) < 2) planks(bot);
+        else { close(bot); craft(bot, new int[]{1, 3}, PLANK, null, null); }
+        return false;
+    }
+
+    /** Dba o stół, stawia go, otwiera i układa przepis. */
+    private void tableCraft(BotController bot, String name, int[] cellsA, Predicate<ItemStack> a,
+                            int[] cellsB, Predicate<ItemStack> b) {
+        if (table != null && Terrain.loaded(bot.world, table)
+                && (!bot.world.getBlockState(table).isOf(Blocks.CRAFTING_TABLE)
+                || table.getSquaredDistance(bot.player.getBlockPos()) > 32 * 32)) table = null;
+        if (table == null && count(bot, TABLE) == 0) {
+            if (!wood(bot, 4)) return;
+            if (count(bot, PLANK) < 4) planks(bot);
+            else { close(bot); craft(bot, new int[]{1, 2, 3, 4}, PLANK, null, null); }
+        } else if (table == null) {
+            placeTable(bot);
+        } else if (openedTable && bot.player.currentScreenHandler instanceof CraftingScreenHandler) {
+            announce("Robię: " + name);
+            craft(bot, cellsA, a, cellsB, b);
+        } else {
+            openTable(bot);
+        }
+    }
+
+    private void smeltIron(BotController bot, int amount) {
+        boolean inFurnace = openedFurnace && bot.player.currentScreenHandler instanceof AbstractFurnaceScreenHandler;
+        boolean busy = inFurnace && (bot.player.currentScreenHandler.getSlot(0).hasStack()
+                || bot.player.currentScreenHandler.getSlot(2).hasStack());
+        if (!busy && count(bot, IRON) + count(bot, RAW_IRON) < amount) {
+            close(bot);
+            announce("Szukam żelaza");
+            floorY = 16;
+            gather(bot, s -> s.isOf(Blocks.IRON_ORE) || s.isOf(Blocks.DEEPSLATE_IRON_ORE)
+                    || s.isOf(Blocks.COAL_ORE) && count(bot, FUEL) < 8, true);
+            return;
+        }
+        if (count(bot, FUEL) < 4 && !busy) {
+            if (!wood(bot, 4)) return;
+            planks(bot);
+            return;
+        }
+        if (furnace != null && Terrain.loaded(bot.world, furnace)
+                && (!bot.world.getBlockState(furnace).isOf(Blocks.FURNACE)
+                && !bot.world.getBlockState(furnace).isOf(Blocks.BLAST_FURNACE)
+                || furnace.getSquaredDistance(bot.player.getBlockPos()) > 32 * 32)) furnace = null;
+
+        if (furnace == null && count(bot, s -> s.isOf(Items.FURNACE)) == 0) {
+            if (count(bot, s -> s.isOf(Items.COBBLESTONE) || s.isOf(Items.COBBLED_DEEPSLATE)) < 8) {
+                close(bot);
+                announce("Kopię kamień na piec");
+                gather(bot, s -> s.isOf(Blocks.STONE) || s.isOf(Blocks.DEEPSLATE), true);
+            } else {
+                tableCraft(bot, "piec", new int[]{1, 2, 3, 4, 6, 7, 8, 9},
+                        s -> s.isOf(Items.COBBLESTONE) || s.isOf(Items.COBBLED_DEEPSLATE), null, null);
+            }
+        } else if (furnace == null) {
+            close(bot);
+            furnace = placeBlock(bot, s -> s.isOf(Items.FURNACE));
+        } else if (!inFurnace) {
+            close(bot);
+            if (bot.player.getEyePos().distanceTo(Vec3d.ofCenter(furnace)) > 4) {
+                bot.navigator.goTo(bot, furnace, 2, true);
+                return;
+            }
+            Vec3d center = Vec3d.ofCenter(furnace);
+            Look.at(bot.player, center, 180f);
+            bot.interaction.interactBlock(bot.player, Hand.MAIN_HAND,
+                    new BlockHitResult(center, Direction.UP, furnace, false));
+            openedFurnace = true;
+            wait = 10;
+        } else {
+            announce("Przetapiam żelazo");
+            tendFurnace(bot);
+        }
+    }
+
+    // ---------- enchanting ----------
+
+    /** Zwraca false, gdy nie ma już czego enchantować. */
+    private boolean enchant(BotController bot) {
+        if (openedEnchant && bot.player.currentScreenHandler instanceof EnchantmentScreenHandler handler) {
+            useTable(bot, handler);
+            return true;
+        }
+        openedEnchant = false;
+        int armor = -1;   // slot zbroi na sobie (5-8), jeśli to ją enchantujemy
+        int item = find(bot, s -> enchantable(s));
+        if (item < 0) {
+            for (int slot = 5; slot <= 8; slot++) {
+                if (enchantable(bot.player.playerScreenHandler.getSlot(slot).getStack())) { armor = slot; break; }
+            }
+            if (armor < 0) { enchanting = false; return false; }
+        }
+
+        // Stół: zapamiętany, znaleziony w pobliżu (np. w wiosce z biblioteczkami) albo własny
+        if (enchantTable != null && Terrain.loaded(bot.world, enchantTable)
+                && !bot.world.getBlockState(enchantTable).isOf(Blocks.ENCHANTING_TABLE)) enchantTable = null;
+        if (enchantTable == null && bot.world.getTime() >= nextTableScan) {
+            nextTableScan = bot.world.getTime() + 100;
+            BlockPos o = bot.player.getBlockPos();
+            for (BlockPos p : BlockPos.iterate(o.add(-16, -4, -16), o.add(16, 6, 16))) {
+                if (bot.world.getBlockState(p).isOf(Blocks.ENCHANTING_TABLE)) { enchantTable = p.toImmutable(); break; }
+            }
+        }
+        if (enchantTable == null) {
+            if (count(bot, s -> s.isOf(Items.ENCHANTING_TABLE)) == 0) { makeEnchantingTable(bot); return true; }
+        }
+
+        if (count(bot, LAPIS) < 3) {
+            enchanting = false; // zbroja może wrócić na czas kopania
+            mine(bot, "lapis", -20, s -> s.isOf(Blocks.LAPIS_ORE) || s.isOf(Blocks.DEEPSLATE_LAPIS_ORE));
+            return true;
+        }
+        if (bot.player.experienceLevel < MIN_LEVEL || bot.world.getTime() < enchantRetry) {
+            // XP z rud (lapis, diamenty, węgiel)
+            enchanting = false;
+            announce("Zdobywam poziom do enchantu");
+            mine(bot, "XP", -20, s -> s.isOf(Blocks.COAL_ORE) || s.isOf(Blocks.LAPIS_ORE)
+                    || s.isOf(Blocks.DEEPSLATE_LAPIS_ORE) || s.isOf(Blocks.REDSTONE_ORE)
+                    || s.isOf(Blocks.DEEPSLATE_REDSTONE_ORE) || s.isOf(Blocks.DEEPSLATE_DIAMOND_ORE));
+            return true;
+        }
+        if (enchantTable == null) {
+            close(bot);
+            enchantTable = placeBlock(bot, s -> s.isOf(Items.ENCHANTING_TABLE));
+            return true;
+        }
+        if (bot.player.getEyePos().distanceTo(Vec3d.ofCenter(enchantTable)) > 4) {
+            close(bot);
+            bot.navigator.goTo(bot, enchantTable, 2, true);
+            return true;
+        }
+        if (armor >= 0) { // zdejmujemy zbroję; porządkowanie ekwipunku jest wtedy wstrzymane
+            close(bot);
+            enchanting = true;
+            click(bot, armor, 0, SlotActionType.QUICK_MOVE);
+            wait = 6;
+            return true;
+        }
+        close(bot);
+        enchanting = true;
+        Vec3d center = Vec3d.ofCenter(enchantTable);
+        Look.at(bot.player, center, 180f);
+        bot.interaction.interactBlock(bot.player, Hand.MAIN_HAND,
+                new BlockHitResult(center, Direction.UP, enchantTable, false));
+        openedEnchant = true;
+        enchanted = false;
+        wait = 10;
+        return true;
+    }
+
+    /** Sloty stołu: 0 przedmiot, 1 lapis, 2-28 plecak, 29-37 pasek. */
+    private void useTable(BotController bot, EnchantmentScreenHandler handler) {
+        if (enchanted) { // zabieramy gotowy przedmiot
+            click(bot, 0, 0, SlotActionType.QUICK_MOVE);
+            finishEnchant(bot);
+            return;
+        }
+        if (!handler.getSlot(0).hasStack()) {
+            int i = find(bot, s -> enchantable(s));
+            if (i < 0) { finishEnchant(bot); return; }
+            click(bot, i < 9 ? 29 + i : i - 7, 0, SlotActionType.QUICK_MOVE);
+            wait = 5;
+            return;
+        }
+        if (!handler.getSlot(1).hasStack()) {
+            int i = find(bot, LAPIS);
+            if (i < 0) { finishEnchant(bot); return; }
+            click(bot, i < 9 ? 29 + i : i - 7, 0, SlotActionType.QUICK_MOVE);
+            wait = 10; // oferty przychodzą z serwera
+            return;
+        }
+        for (int option = 2; option >= 0; option--) {
+            int needed = handler.enchantmentPower[option];
+            if (needed <= 0 || bot.player.experienceLevel < needed
+                    || handler.getSlot(1).getStack().getCount() < option + 1) continue;
+            bot.interaction.clickButton(handler.syncId, option);
+            announce("Enchantuję: " + handler.getSlot(0).getStack().getName().getString());
+            enchanted = true;
+            wait = 10;
+            return;
+        }
+        enchantRetry = bot.world.getTime() + 1200; // za mało poziomów: wrócimy za minutę
+        finishEnchant(bot);
+    }
+
+    private void finishEnchant(BotController bot) {
+        close(bot);
+        enchanting = enchanted = false;
+        lastMessage = "";
+        wait = 10;
+    }
+
+    private static boolean enchantable(ItemStack s) {
+        return s.getEnchantments().getSize() == 0 && (s.isOf(Items.DIAMOND_SWORD) || s.isOf(Items.DIAMOND_CHESTPLATE)
+                || s.isOf(Items.DIAMOND_LEGGINGS) || s.isOf(Items.DIAMOND_HELMET) || s.isOf(Items.DIAMOND_BOOTS)
+                || s.isOf(Items.DIAMOND_PICKAXE) || s.isOf(Items.DIAMOND_AXE));
+    }
+
+    /** Stół = książka + 2 diamenty + 4 obsydiany; książka = 3 papiery (z trzciny) + skóra (z krów). */
+    private void makeEnchantingTable(BotController bot) {
+        if (count(bot, BOOK) == 0) {
+            if (count(bot, LEATHER) == 0) {
+                close(bot);
+                if (underground(bot)) { climb(bot); return; }
+                announce("Szukam krów (skóra na książkę)");
+                LivingEntity cow = findPrey(bot);
+                if (cow != null && cow.getType() == EntityType.COW) hunt(bot, cow);
+                else {
+                    LivingEntity any = findCow(bot);
+                    if (any != null) hunt(bot, any);
+                    else wander(bot);
+                }
+            } else if (count(bot, PAPER) < 3) {
+                if (count(bot, CANE) < 3) {
+                    close(bot);
+                    if (underground(bot)) { climb(bot); return; }
+                    announce("Szukam trzciny cukrowej");
+                    gather(bot, s -> s.isOf(Blocks.SUGAR_CANE), false);
+                } else {
+                    tableCraft(bot, "papier", new int[]{1, 2, 3}, CANE, null, null);
+                }
+            } else {
+                close(bot);
+                craft(bot, new int[]{1, 2, 3}, PAPER, new int[]{4}, LEATHER);
+            }
+        } else if (count(bot, DIAMOND) < 2) {
+            mine(bot, "diamenty na stół", -54,
+                    s -> s.isOf(Blocks.DIAMOND_ORE) || s.isOf(Blocks.DEEPSLATE_DIAMOND_ORE));
+        } else if (count(bot, OBSIDIAN) < 4) {
+            mine(bot, "obsydian", -54, s -> s.isOf(Blocks.OBSIDIAN));
+        } else if (openedTable && bot.player.currentScreenHandler instanceof CraftingScreenHandler
+                && bot.player.currentScreenHandler.getCursorStack().isEmpty()) {
+            fill(bot, new int[]{2}, BOOK);
+            craft(bot, new int[]{4, 6}, DIAMOND, new int[]{5, 7, 8, 9}, OBSIDIAN);
+        } else {
+            tableCraft(bot, "stół do enchantowania", new int[0], BOOK, null, null);
+        }
+    }
+
+    private void mine(BotController bot, String what, int level, Predicate<BlockState> ore) {
+        close(bot);
+        announce("Kopię: " + what);
+        floorY = level;
+        gather(bot, ore, true);
+    }
+
+    private LivingEntity findCow(BotController bot) {
+        LivingEntity found = null;
+        double top = 48 * 48;
+        for (Entity e : bot.world.getEntities()) {
+            if (!(e instanceof LivingEntity cow) || cow.getType() != EntityType.COW || !cow.isAlive()
+                    || cow.isBaby()) continue;
+            double d = bot.player.squaredDistanceTo(cow);
+            if (d < top) { top = d; found = cow; }
+        }
+        return found;
+    }
+
+    private int find(BotController bot, Predicate<ItemStack> item) {
+        for (int i = 0; i < 36; i++) if (item.test(bot.player.getInventory().getStack(i))) return i;
+        return -1;
+    }
+
+    /** Sloty pieca: 0 wsad, 1 paliwo, 2 wynik, dalej ekwipunek gracza. */
+    private void tendFurnace(BotController bot) {
+        var handler = bot.player.currentScreenHandler;
+        if (handler.getSlot(2).hasStack()) click(bot, 2, 0, SlotActionType.QUICK_MOVE);
+        if (!handler.getSlot(0).hasStack()) {
+            if (!move(bot, RAW_IRON, 0)) move(bot, RAW_MEAT, 0); // przy okazji pieczemy mięso
+        }
+        if (!handler.getSlot(1).hasStack()) move(bot, FUEL, 1);
+        wait = 40;
+    }
+
+    private boolean move(BotController bot, Predicate<ItemStack> item, int slot) {
+        for (int i = 0; i < 36; i++) {
+            if (!item.test(bot.player.getInventory().getStack(i))) continue;
+            int from = i < 9 ? 30 + i : i - 6;
+            click(bot, from, 0, SlotActionType.PICKUP);
+            click(bot, slot, 0, SlotActionType.PICKUP);
+            click(bot, from, 0, SlotActionType.PICKUP);
+            return true;
+        }
+        return false;
     }
 
     /** Robi jeden brakujący krok w stronę przedmiotu. */
@@ -144,7 +546,7 @@ public class AutoBehavior implements Behavior {
         boolean armed = count(bot, st -> st.isIn(ItemTags.SWORDS)) > 0;
         boolean hungry = bot.player.getHungerManager().getFoodLevel() <= 14;
         return (armed || hungry)
-                && count(bot, st -> st.contains(DataComponentTypes.FOOD) && !st.isOf(Items.ROTTEN_FLESH)) < 4;
+                && count(bot, st -> st.contains(DataComponentTypes.FOOD) && !st.isOf(Items.ROTTEN_FLESH)) < (bot.config.progress ? 16 : 4);
     }
 
     /** Tylko dorosłe krowy, świnie i owce w promieniu 32 kratek. */
@@ -292,11 +694,17 @@ public class AutoBehavior implements Behavior {
     }
 
     private void placeTable(BotController bot) {
+        BlockPos placed = placeBlock(bot, TABLE);
+        if (placed != null) table = placed;
+    }
+
+    /** Stawia blok z ekwipunku obok nas; zwraca jego pozycję albo null. */
+    private BlockPos placeBlock(BotController bot, Predicate<ItemStack> item) {
         int slot = -1;
         for (int i = 0; i < 36; i++) {
-            if (TABLE.test(bot.player.getInventory().getStack(i))) { slot = i; break; }
+            if (item.test(bot.player.getInventory().getStack(i))) { slot = i; break; }
         }
-        if (slot < 0) return;
+        if (slot < 0) return null;
         if (slot >= 9) {
             click(bot, slot, 8, SlotActionType.SWAP);
             slot = 8;
@@ -315,11 +723,11 @@ public class AutoBehavior implements Behavior {
             Look.at(bot.player, hit, 180f);
             bot.interaction.interactBlock(bot.player, Hand.MAIN_HAND,
                     new BlockHitResult(hit, Direction.UP, floor, false));
-            table = spot.toImmutable();
             wait = 10;
-            return;
+            return spot.toImmutable();
         }
-        wander(bot); // brak miejsca na stół, odchodzimy kawałek
+        wander(bot); // brak miejsca, odchodzimy kawałek
+        return null;
     }
 
     private void openTable(BotController bot) {
@@ -339,8 +747,8 @@ public class AutoBehavior implements Behavior {
     }
 
     private void close(BotController bot) {
-        if (openedTable && bot.player != null) bot.player.closeHandledScreen();
-        openedTable = false;
+        if ((openedTable || openedFurnace || openedEnchant) && bot.player != null) bot.player.closeHandledScreen();
+        openedTable = openedFurnace = openedEnchant = false;
     }
 
     // ---------- zbieranie ----------
@@ -359,7 +767,8 @@ public class AutoBehavior implements Behavior {
             target = scan(bot, wanted, digIfMissing);
             targetTicks = 0;
             if (target == null) {
-                if (digIfMissing) digDown(bot);
+                if (digIfMissing && bot.player.getBlockY() <= floorY) tunnel(bot);
+                else if (digIfMissing) digDown(bot);
                 else wander(bot);
                 return;
             }
@@ -425,6 +834,31 @@ public class AutoBehavior implements Behavior {
         stepTicks = 0;
     }
 
+    /** Prosty tunel 1x2 na poziomie rudy; przy wodzie, lawie i dziurach skręca. */
+    private void tunnel(BotController bot) {
+        if (step != null) {
+            if (bot.player.getBlockPos().equals(step) || ++stepTicks > 40) step = null;
+            else { bot.navigator.move(bot, Vec3d.ofBottomCenter(step), false); return; }
+        }
+        BlockPos front = bot.player.getBlockPos().offset(digDir);
+        boolean safe = !bot.world.getBlockState(front.down()).isAir();
+        for (BlockPos p : new BlockPos[]{front, front.up(), front.down(), front.up(2),
+                front.offset(digDir), front.offset(digDir).up()}) {
+            if (!bot.world.getBlockState(p).getFluidState().isEmpty()) safe = false;
+        }
+        if (safe) {
+            for (BlockPos p : new BlockPos[]{front.up(), front}) {
+                if (Terrain.passable(bot.world, p)) continue;
+                if (bot.breaker.tick(bot, p)) return;
+                safe = false;
+                break;
+            }
+        }
+        if (!safe) { digDir = digDir.rotateYClockwise(); return; }
+        step = front;
+        stepTicks = 0;
+    }
+
     private void wander(BotController bot) {
         if (wander != null && ++walkTicks < 200 && !bot.navigator.goTo(bot, wander, 2, true)) return;
         walkTicks = 0;
@@ -460,6 +894,7 @@ public class AutoBehavior implements Behavior {
         awaitingResult = false;
         wait = 0;
         climbing = false;
+        enchanting = enchanted = false; // zdjęta zbroja wróci na miejsce
         step = null;
         target = null;
         wander = null;

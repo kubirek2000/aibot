@@ -39,7 +39,7 @@ public class CombatBehavior implements Behavior {
     private int stapTicks, strafeTicks, strafeSide = 1, returnSlot = -1;
     private boolean critNext, followUp;
     private Brain.Tactic tactic = Brain.Tactic.NEUTRAL;
-    private int readyTicks;          // jak długo naładowany cios czeka (hit select)
+    private int readyTicks;          // od ilu ticków naładowany cios czeka na trafienie
     private long nextLava;
 
     @Override public BotState state() { return BotState.WALKA; }
@@ -200,9 +200,9 @@ public class CombatBehavior implements Behavior {
             case KARANIE -> 1.8;
             case ATAK -> 2.2;
             case NEUTRAL -> bot.learning.current[1];
-            case KONTRA -> 2.9;
+            case KONTRA -> 2.6;
         };
-        if (bot.player.getHealth() <= 8 && tactic != Brain.Tactic.KARANIE) wanted = 2.9;
+        if (bot.player.getHealth() <= 8 && tactic != Brain.Tactic.KARANIE) wanted = 2.6;
         if (dist > wanted) {
             bot.input.forward = true;
             bot.input.sprint = !critNext || tactic == Brain.Tactic.KARANIE;
@@ -264,7 +264,7 @@ public class CombatBehavior implements Behavior {
                     random.nextGaussian() * 0.18);
             nextDrift = bot.world.getTime() + 6 + random.nextInt(6);
         }
-        Look.at(bot.player, aimPoint(bot, t).add(drift), 25f);
+        float aimError = Look.at(bot.player, aimPoint(bot, t).add(drift), 25f);
         boolean ready = bot.player.getAttackCooldownProgress(0.5f) >= 0.95f;
 
         // Przy 4 sercach lub mniej nie skaczemy po kryty, tylko gramy s-tapem
@@ -289,16 +289,19 @@ public class CombatBehavior implements Behavior {
                 bot.player.swingHand(Hand.MAIN_HAND);
             }
         }
-        // Hit select: w kontrze pozwalamy mu uderzyć pierwszemu (najwyżej 0,6 s)
-        readyTicks = ready && dist <= ATTACK_REACH ? readyTicks + 1 : 0;
-        boolean waiting = rival && tactic == Brain.Tactic.KONTRA && bot.player.hurtTime == 0 && readyTicks < 12;
+        // Cios czeka za długo: odpuszczamy kryta i nie wymagamy idealnego celownika
+        readyTicks = ready && dist <= ATTACK_REACH + 0.3 ? readyTicks + 1 : 0;
+        boolean overdue = readyTicks > 8;
+        if (overdue) crit = false;
         if (crit && ready && dist <= ATTACK_REACH) {
             bot.player.setSprinting(false);
             if (bot.player.isOnGround()) bot.input.jump = true;
         }
 
-        if (!waiting && dist <= ATTACK_REACH && ready && (!crit || falling) && visibleTicks > REACTION
-                && bot.world.getTime() >= nextAttack && aimingAt(bot, t)) {
+        if (dist <= ATTACK_REACH && ready && (!crit || falling) && visibleTicks > REACTION
+                && bot.world.getTime() >= nextAttack
+                && (aimingAt(bot, t) || (overdue && aimError < 12f && bot.player.canSee(t)))) {
+            readyTicks = 0;
             // Czasem pudłuje: macha, ale nie trafia
             if (tactic == Brain.Tactic.KARANIE || random.nextDouble() >= MISS_CHANCE) {
                 hit(bot, t);
@@ -307,6 +310,12 @@ public class CombatBehavior implements Behavior {
             nextAttack = bot.world.getTime() + 8 + random.nextInt(5);
             bot.player.swingHand(Hand.MAIN_HAND);
             critNext = random.nextDouble() < CRIT_CHANCE;
+        }
+
+        if (bot.config.debug && bot.world.getTime() % 20 == 0) {
+            BotController.say(String.format("dystans %.2f | naładowanie %.2f | celownik %s (błąd %.0f) | widzi %d | %s | slot %d",
+                    dist, bot.player.getAttackCooldownProgress(0.5f), aimingAt(bot, t) ? "tak" : "nie", aimError,
+                    visibleTicks, tactic, bot.player.getInventory().getSelectedSlot() + 1));
         }
 
         if (rival) {

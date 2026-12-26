@@ -5,6 +5,8 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import pl.aibot.core.AiBotGui;
+import pl.aibot.core.AiBotKeys;
 import pl.aibot.core.BotController;
 import pl.aibot.core.ChatCommands;
 
@@ -17,6 +19,9 @@ public class AiBotClient implements ClientModInitializer {
         bot.learning.load();
         bot.duels.load();
 
+        AiBotKeys.register();
+        ClientTickEvents.END_CLIENT_TICK.register(AiBotKeys::tick);
+
         // Zaproszenia na duel i komunikaty o meczu (tylko wiadomości systemowe)
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
             if (!overlay) bot.duels.onMessage(bot, message);
@@ -26,6 +31,7 @@ public class AiBotClient implements ClientModInitializer {
         ClientSendMessageEvents.ALLOW_CHAT.register(ChatCommands::allow);
 
         ClientTickEvents.END_CLIENT_TICK.register(bot::tick);
+        ClientTickEvents.END_CLIENT_TICK.register(AiBotGui::tick);
 
         // Zdarzenie rozłączenia może przyjść z wątku sieciowego, stąd execute()
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) ->

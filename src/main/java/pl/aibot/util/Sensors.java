@@ -28,7 +28,7 @@ public class Sensors {
         fusingCreeper = null;
         enemies = 0;
         boolean duel = bot.duels.inMatch();
-        double range = duel ? DUEL_RANGE : TARGET_RANGE; // na arenie startuje się daleko od siebie
+        double range = duel || bot.config.pvp ? DUEL_RANGE : TARGET_RANGE; // na arenie startuje się daleko od siebie
         double bestTarget = range * range, bestThreat = bestTarget;
         TargetMode mode = bot.config.targetMode;
 
@@ -48,7 +48,7 @@ public class Sensors {
                 PlayerEntity other = (PlayerEntity) e;
                 if (other.isCreative() || other.isSpectator()
                         || (!duel && bot.config.isTrusted(other.getName().getString()))) continue;
-            } else if (!isHostile(e)) {
+            } else if (bot.config.pvp || !isHostile(e)) { // w PvP moby nas nie obchodzą
                 continue;
             }
             if (!bot.player.canSee(e)) continue;

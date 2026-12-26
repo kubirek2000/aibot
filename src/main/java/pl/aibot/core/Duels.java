@@ -106,6 +106,20 @@ public class Duels {
     public boolean inMatch() { return phase == Phase.MATCH; }
     public String status()   { return phase.name() + (looping ? " (kolejka w pętli)" : ""); }
 
+    // ---------- dla GUI ----------
+
+    String acceptCommand() { return acceptCommand; }
+    boolean autoAccept()   { return autoAccept; }
+
+    void useQueue(String command, String path) {
+        queueCommand = command;
+        choice = path;
+        save();
+    }
+
+    void setAcceptCommand(String value) { acceptCommand = value.trim(); }
+    void setAutoAccept(boolean value)   { autoAccept = value; }
+
     // ---------- komendy ----------
 
     void queueCommandLine(BotController bot, String rest) {
@@ -468,7 +482,7 @@ public class Duels {
         autoAccept = Boolean.parseBoolean(p.getProperty("autoAccept", "" + autoAccept));
     }
 
-    private void save() {
+    void save() {
         Properties p = new Properties();
         p.setProperty("queue", queueCommand);
         p.setProperty("choice", choice);
@@ -479,5 +493,7 @@ public class Duels {
         } catch (IOException e) {
             System.err.println("[aibot] Nie można zapisać ustawień kolejki: " + e);
         }
+        // GUI ma własny plik: bez tego po restarcie nadpisałby zmiany z komend czatu
+        new AiBotGui().getConfig().save();
     }
 }

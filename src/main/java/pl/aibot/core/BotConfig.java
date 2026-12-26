@@ -24,6 +24,9 @@ public class BotConfig {
     public boolean breakObstacles = true; // czy wolno wykopywać przeszkody
 
     public boolean focus;                 // tylko walka: bez kopania i słupków
+    public boolean pvp;                   // ./aipvp: tylko walka z ludźmi
+    public boolean progress;              // ./aiprogress: rozwój aż do diamentowego sprzętu
+    public boolean debug;                 // ./aidebug: co sekundę stan walki
 
     private final Set<String> trusted = new TreeSet<>();
 

@@ -27,6 +27,7 @@ public final class ChatCommands {
         BotConfig cfg = bot.config;
         String arg = a.length > 1 ? a[1] : "";
         switch (a[0].toLowerCase(Locale.ROOT)) {
+            case "./aigui" -> AiBotGui.requestOpen();
             case "./aion" -> bot.enable();
             case "./aioff" -> bot.disable("komenda");
             case "./aistatus" -> BotController.say(bot.status());
@@ -61,9 +62,15 @@ public final class ChatCommands {
             }
             case "./aiqueue" -> bot.duels.queueCommandLine(bot, rest(a));
             case "./aiduel" -> bot.duels.duelCommandLine(bot, rest(a));
+            case "./aidebug" -> {
+                cfg.debug = !cfg.debug;
+                BotController.say("Podgląd walki: " + (cfg.debug ? "włączony" : "wyłączony"));
+            }
+            case "./aipvp" -> bot.pvp(!arg.equalsIgnoreCase("off"));
+            case "./aiprogress" -> bot.progress(!arg.equalsIgnoreCase("off"));
             case "./aistats" -> BotController.say(bot.learning.stats());
             case "./aigoal" -> goal(cfg, a);
-            default -> BotController.say("Komendy: ./aion ./aioff ./aistatus ./aitarget ./aifollow ./aigoal ./aitrust ./aiqueue ./aiduel");
+            default -> BotController.say("Komendy: ./aigui ./aion ./aioff ./aistatus ./aitarget ./aifollow ./aigoal ./aitrust ./aiqueue ./aiduel ./aipvp ./aiprogress ./aidebug");
         }
     }
 
