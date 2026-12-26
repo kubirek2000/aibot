@@ -1,0 +1,12 @@
+package pl.aibot.core;
+
+/** Stany maszyny. Kolejność deklaracji = priorytet (od najwyższego). */
+public enum BotState {
+    PRZETRWANIE,
+    JEDZENIE,
+    OBRONA,
+    WALKA,
+    KOPANIE,
+    PODAZANIE,
+    BEZCZYNNY
+}

@@ -1,0 +1,83 @@
+package pl.aibot.core;
+
+import net.minecraft.util.Identifier;
+import net.minecraft.registry.Registries;
+import net.minecraft.util.math.BlockPos;
+
+import java.util.Locale;
+
+/** Parser komend ./ai... wpisywanych na czacie. */
+public final class ChatCommands {
+    private ChatCommands() {}
+
+    /** Zwraca false dla komend bota, więc nie trafiają na serwer (także literówki). */
+    public static boolean allow(String message) {
+        String msg = message.trim();
+        if (!msg.toLowerCase(Locale.ROOT).startsWith("./ai")) return true;
+        try {
+            handle(BotController.INSTANCE, msg.split("\\s+"));
+        } catch (RuntimeException e) {
+            // Wyjątek nie może przepuścić wiadomości na czat
+            BotController.say("Błąd komendy: " + e.getMessage());
+        }
+        return false;
+    }
+
+    private static void handle(BotController bot, String[] a) {
+        BotConfig cfg = bot.config;
+        String arg = a.length > 1 ? a[1] : "";
+        switch (a[0].toLowerCase(Locale.ROOT)) {
+            case "./aion" -> bot.enable();
+            case "./aioff" -> bot.disable("komenda");
+            case "./aistatus" -> BotController.say(bot.status());
+            case "./aitarget" -> {
+                try {
+                    cfg.targetMode = BotConfig.TargetMode.valueOf(arg.toUpperCase(Locale.ROOT));
+                    BotController.say("Cele: " + cfg.targetMode);
+                } catch (IllegalArgumentException e) {
+                    BotController.say("Użycie: ./aitarget <mobs|players|all|none>");
+                }
+            }
+            case "./aifollow" -> {
+                if (arg.isEmpty()) { BotController.say("Użycie: ./aifollow <gracz|off>"); return; }
+                cfg.follow = arg.equalsIgnoreCase("off") ? null : arg;
+                BotController.say("Podążanie: " + (cfg.follow == null ? "wyłączone" : cfg.follow));
+            }
+            case "./aitrust" -> {
+                if (arg.equalsIgnoreCase("add") && a.length > 2) cfg.trust(a[2]);
+                else if (arg.equalsIgnoreCase("remove") && a.length > 2) cfg.untrust(a[2]);
+                BotController.say("Zaufani: " + cfg.trusted() + "  (./aitrust add|remove <nick>)");
+            }
+            case "./aigoal" -> goal(cfg, a);
+            default -> BotController.say("Komendy: ./aion ./aioff ./aistatus ./aitarget ./aifollow ./aigoal ./aitrust");
+        }
+    }
+
+    private static void goal(BotConfig cfg, String[] a) {
+        String kind = a.length > 1 ? a[1].toLowerCase(Locale.ROOT) : "";
+        switch (kind) {
+            case "stoj", "stój", "idle" -> cfg.goal = BotConfig.Goal.IDLE;
+            case "eksploruj", "explore" -> cfg.goal = BotConfig.Goal.EXPLORE;
+            case "idz", "idź", "goto" -> {
+                if (a.length < 5) { BotController.say("Użycie: ./aigoal idz <x> <y> <z>"); return; }
+                cfg.gotoPos = new BlockPos(Integer.parseInt(a[2]), Integer.parseInt(a[3]), Integer.parseInt(a[4]));
+                cfg.goal = BotConfig.Goal.GOTO;
+            }
+            case "kop", "mine" -> {
+                Identifier id = a.length > 2 ? Identifier.tryParse(a[2]) : null;
+                if (id == null || !Registries.BLOCK.containsId(id)) {
+                    BotController.say("Nieznany blok. Przykład: ./aigoal kop oak_log 10");
+                    return;
+                }
+                cfg.mineId = id.toString();
+                cfg.mineRemaining = a.length > 3 ? Integer.parseInt(a[3]) : 16;
+                cfg.goal = BotConfig.Goal.MINE;
+            }
+            default -> {
+                BotController.say("Cele: stoj | eksploruj | idz <x y z> | kop <blok> [ile]");
+                return;
+            }
+        }
+        BotController.say("Cel: " + cfg.goal);
+    }
+}

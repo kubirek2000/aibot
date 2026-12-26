@@ -1,0 +1,56 @@
+package pl.aibot.behavior;
+
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.util.Hand;
+import pl.aibot.core.*;
+import pl.aibot.util.Look;
+
+/** Jedzenie i picie mikstur, w razie potrzeby z jednoczesnym wycofywaniem. */
+public class EatBehavior implements Behavior {
+    private boolean eating;
+    private int ticks, retryDelay;
+
+    @Override public BotState state() { return BotState.JEDZENIE; }
+
+    @Override
+    public boolean canRun(BotController bot) {
+        if (eating) return true;
+        if (retryDelay > 0) { retryDelay--; return false; }
+        float hp = bot.player.getHealth();
+        int food = bot.player.getHungerManager().getFoodLevel();
+        LivingEntity t = bot.sensors.threat;
+        // Wróg tuż obok i zdrowie w normie: najpierw walka
+        if (t != null && hp > 8 && bot.player.squaredDistanceTo(t) < 16) return false;
+        if (hp <= 8 && bot.inventory.hasHeal(bot)) return true;
+        return (food <= 14 || (hp < 14 && food < 20)) && bot.inventory.hasFood(bot);
+    }
+
+    @Override
+    public void tick(BotController bot) {
+        if (!eating) {
+            boolean healing = bot.player.getHealth() <= 8 && bot.inventory.hasHeal(bot);
+            if (!bot.inventory.selectConsumable(bot, healing)) { retryDelay = 20; return; }
+            bot.interaction.interactItem(bot.player, Hand.MAIN_HAND);
+            if (!bot.player.isUsingItem()) { retryDelay = 20; return; }
+            eating = true;
+            ticks = 0;
+        }
+        if (!bot.player.isUsingItem() || ++ticks > 80) {
+            stop(bot);
+            retryDelay = 10;
+            return;
+        }
+        bot.input.use = true; // trzymamy PPM, inaczej gra przerwie jedzenie
+        LivingEntity t = bot.sensors.threat;
+        if (t != null && bot.player.squaredDistanceTo(t) < 100) {
+            Look.at(bot.player, t.getEyePos(), 30f);
+            bot.navigator.fleeFrom(bot, t.getEntityPos());
+        }
+    }
+
+    @Override
+    public void stop(BotController bot) {
+        if (eating && bot.player != null && bot.player.isUsingItem()) bot.interaction.stopUsingItem(bot.player);
+        eating = false;
+    }
+}

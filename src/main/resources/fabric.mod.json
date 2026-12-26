@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "aibot",
+  "version": "${version}",
+  "name": "AI Bot",
+  "description": "Kliencki bot sterowany komendami ./aion i ./aioff",
+  "environment": "client",
+  "entrypoints": { "client": ["pl.aibot.AiBotClient"] },
+  "mixins": ["aibot.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.18.0",
+    "minecraft": "1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
