@@ -61,6 +61,7 @@ public final class ChatCommands {
                         : "Skupienie na walce: WYŁĄCZONE (zbieranie: ./aigoal auto)");
             }
             case "./aiqueue" -> bot.duels.queueCommandLine(bot, rest(a));
+            case "./aimode" -> bot.duels.joinMode(bot, rest(a));
             case "./aiduel" -> bot.duels.duelCommandLine(bot, rest(a));
             case "./aidebug" -> {
                 cfg.debug = !cfg.debug;
@@ -70,7 +71,7 @@ public final class ChatCommands {
             case "./aiprogress" -> bot.progress(!arg.equalsIgnoreCase("off"));
             case "./aistats" -> BotController.say(bot.learning.stats());
             case "./aigoal" -> goal(cfg, a);
-            default -> BotController.say("Komendy: ./aigui ./aion ./aioff ./aistatus ./aitarget ./aifollow ./aigoal ./aitrust ./aiqueue ./aiduel ./aipvp ./aiprogress ./aidebug");
+            default -> BotController.say("Komendy: ./aigui ./aion ./aioff ./aistatus ./aitarget ./aifollow ./aigoal ./aitrust ./aimode ./aiqueue ./aiduel ./aipvp ./aiprogress ./aidebug");
         }
     }
 
