@@ -19,6 +19,7 @@ public final class AiBotKeys {
     public static void register() {
         if (binds != null) return;
         BotController bot = BotController.INSTANCE;
+        java.util.List<Bind> modes = new java.util.ArrayList<>();
         binds = new Bind[]{
                 bind("Otwórz GUI", RIGHT_SHIFT, AiBotGui::requestOpen, false),
                 bind("Bot: włącz / wyłącz", UNBOUND, () -> {
@@ -37,6 +38,13 @@ public final class AiBotKeys {
                     bot.config.targetMode = all[(bot.config.targetMode.ordinal() + 1) % all.length];
                     BotController.say("Cele: " + bot.config.targetMode);
                 }, true)};
+
+        for (String mode : Duels.MODES) {
+            modes.add(bind("Tryb " + mode, UNBOUND, () -> bot.duels.joinMode(bot, mode), true));
+        }
+        modes.add(bind("Tryb: bot wybiera sam", UNBOUND, () -> bot.duels.joinMode(bot, "auto"), true));
+        modes.addAll(0, java.util.Arrays.asList(binds));
+        binds = modes.toArray(new Bind[0]);
     }
 
     private static Bind bind(String label, int key, Runnable action, boolean needsWorld) {
