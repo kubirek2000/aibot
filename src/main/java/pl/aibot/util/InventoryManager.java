@@ -189,17 +189,6 @@ public class InventoryManager {
     // ---------- wybór na żądanie ----------
 
     public void selectWeapon(BotController bot) {
-        // Przeciwnik zasłania się tarczą: siekiera ją wyłącza
-        var enemy = bot.sensors.target;
-        if (enemy != null && enemy.isBlocking()) {
-            for (int i = 0; i < 9; i++) {
-                ItemStack s = bot.player.getInventory().getStack(i);
-                if (s.isIn(net.minecraft.registry.tag.ItemTags.AXES) && !nearlyBroken(s)) {
-                    bot.player.getInventory().setSelectedSlot(i);
-                    return;
-                }
-            }
-        }
         int slot = best(bot.player.getInventory(), this::weaponScore);
         if (slot >= 0 && slot < 9) bot.player.getInventory().setSelectedSlot(slot);
     }

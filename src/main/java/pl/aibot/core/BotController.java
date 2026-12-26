@@ -24,6 +24,7 @@ public class BotController {
     public final Sensors sensors = new Sensors();
     public final Duels duels = new Duels();
     private int awayTicks;
+    public String tactic = "-";           // ostatnia decyzja w walce
 
     // Aktualizowane na początku każdego ticku
     public MinecraftClient mc;
@@ -44,6 +45,7 @@ public class BotController {
     private final List<Behavior> behaviors = List.of(
             new SurvivalBehavior(),
             new PotionBehavior(),
+            new GadgetBehavior(),
             new EatBehavior(),
             new FleeBehavior(),
             repair,
@@ -158,7 +160,7 @@ public class BotController {
         return (enabled ? "włączony" : "wyłączony") + " | stan: " + s + " | cel walki: " + target
                 + " | tryb: " + config.targetMode + " | zadanie: " + config.goal
                 + " | podąża: " + (config.follow == null ? "-" : config.follow)
-                + " | duel/kolejka: " + duels.status();
+                + " | duel/kolejka: " + duels.status() + " | taktyka: " + tactic;
     }
 
     /** Wiadomość widoczna tylko lokalnie. */

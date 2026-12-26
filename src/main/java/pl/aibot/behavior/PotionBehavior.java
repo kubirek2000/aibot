@@ -63,6 +63,6 @@ public class PotionBehavior implements Behavior {
         bot.player.getInventory().setSelectedSlot(slot);
         bot.player.setPitch(90f); // pod nogi
         bot.interaction.interactItem(bot.player, Hand.MAIN_HAND);
-        cooldown = 30;
+        cooldown = bot.player.getHealth() <= 8 ? 6 : 30; // przy 4 sercach podwójny pot
     }
 }

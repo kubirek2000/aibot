@@ -82,6 +82,9 @@ public class Duels {
     private Object lastWorld;
     private Vec3d lastPos;
     private boolean respawnSent;
+    private long ignoreMoveUntil;        // po rzuceniu perły teleport jest nasz
+
+    public void expectTeleport() { ignoreMoveUntil = now + 100; }
     private boolean roaming;             // po zabójstwie: chodzimy, nikogo nie atakując
 
     void roam() { roaming = true; }
@@ -218,7 +221,8 @@ public class Duels {
         respawnSent = false;
 
         Vec3d pos = bot.player.getEntityPos();
-        boolean moved = lastWorld != null && (lastWorld != bot.world || lastPos.squaredDistanceTo(pos) > 400);
+        boolean moved = lastWorld != null && (lastWorld != bot.world
+                || (now > ignoreMoveUntil && lastPos.squaredDistanceTo(pos) > 400));
         lastWorld = bot.world;
         lastPos = pos;
         boolean attacked = bot.player.hurtTime > 0 && bot.player.getAttacker() instanceof PlayerEntity;

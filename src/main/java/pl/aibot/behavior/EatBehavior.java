@@ -25,6 +25,7 @@ public class EatBehavior implements Behavior {
             recovering = false;
             bot.retreatUntil = bot.world.getTime() + 100; // po leczeniu 5 s ucieczki
         }
+        if (preGap(bot)) return true;
         int food = bot.player.getHungerManager().getFoodLevel();
         LivingEntity t = bot.sensors.threat;
         // W walce leczy się wcześniej (złote jabłko, mikstura)
@@ -36,10 +37,19 @@ public class EatBehavior implements Behavior {
         return (food <= 14 || (hp < 14 && food < 20)) && bot.inventory.hasFood(bot);
     }
 
+    /** Gapple na zapas w meczu, gdy przeciwnik jest jeszcze daleko. */
+    private boolean preGap(BotController bot) {
+        LivingEntity t = bot.sensors.threat;
+        return bot.duels.inMatch()
+                && !bot.player.hasStatusEffect(net.minecraft.entity.effect.StatusEffects.ABSORPTION)
+                && (t == null || bot.player.squaredDistanceTo(t) > 64)
+                && SurvivalBehavior.find(bot, net.minecraft.item.Items.GOLDEN_APPLE) >= 0;
+    }
+
     @Override
     public void tick(BotController bot) {
         if (!eating) {
-            boolean healing = (recovering || bot.player.getHealth() <= 12) && bot.inventory.hasHeal(bot);
+            boolean healing = (recovering || bot.player.getHealth() <= 12 || preGap(bot)) && bot.inventory.hasHeal(bot);
             if (!bot.inventory.selectConsumable(bot, healing)) { retryDelay = 20; return; }
             bot.interaction.interactItem(bot.player, Hand.MAIN_HAND);
             if (!bot.player.isUsingItem()) { retryDelay = 20; return; }

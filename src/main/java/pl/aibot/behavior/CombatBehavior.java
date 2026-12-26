@@ -5,6 +5,7 @@ import net.minecraft.entity.mob.CreeperEntity;
 import net.minecraft.util.Hand;
 import net.minecraft.block.Blocks;
 import net.minecraft.item.Items;
+import net.minecraft.registry.tag.ItemTags;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.HitResult;
@@ -12,6 +13,7 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.RaycastContext;
 import net.minecraft.util.math.Vec3d;
 import pl.aibot.core.*;
+import pl.aibot.nav.Terrain;
 import pl.aibot.util.Look;
 import pl.aibot.util.Sensors;
 
@@ -31,6 +33,14 @@ public class CombatBehavior implements Behavior {
     private static final double MISS_CHANCE = 0.15;  // 15% ciosów w powietrze
     private final java.util.Random random = new java.util.Random();
     private Vec3d drift = Vec3d.ZERO;                // chwiejność celowania
+
+    private static final int STAP_TICKS = 3;         // ile ticków trzymamy S po ciosie
+    private static final double CRIT_CHANCE = 0.35;  // reszta to ciosy w sprincie
+    private int stapTicks, strafeTicks, strafeSide = 1, returnSlot = -1;
+    private boolean critNext, followUp;
+    private Brain.Tactic tactic = Brain.Tactic.NEUTRAL;
+    private int readyTicks;          // jak długo naładowany cios czeka (hit select)
+    private long nextLava;
 
     @Override public BotState state() { return BotState.WALKA; }
 
@@ -101,6 +111,27 @@ public class CombatBehavior implements Behavior {
         return true;
     }
 
+    /** Lawa pod nogi przeciwnika; po chwili zbieramy ją do wiadra (najwyżej co 10 s). */
+    private boolean pourLava(BotController bot, LivingEntity t) {
+        if (!(t instanceof net.minecraft.entity.player.PlayerEntity) || water != null
+                || bot.world.getTime() < nextLava || visibleTicks <= REACTION
+                || !t.isOnGround() || t.isOnFire()) return false;
+        BlockPos feet = t.getBlockPos();
+        BlockPos floor = feet.down();
+        Vec3d top = Vec3d.ofBottomCenter(feet);
+        double flat = Math.hypot(top.x - bot.player.getX(), top.z - bot.player.getZ());
+        if (flat < 2.5 || bot.player.getEyePos().distanceTo(top) > 4.3
+                || !bot.world.getBlockState(feet).isReplaceable()
+                || !bot.world.getBlockState(floor).isSideSolidFullSquare(bot.world, floor, Direction.UP)
+                || !SurvivalBehavior.hold(bot, Items.LAVA_BUCKET)) return false;
+        Look.at(bot.player, top, 180f);
+        bot.interaction.interactItem(bot.player, Hand.MAIN_HAND);
+        water = feet.toImmutable(); // scoop() zbiera ciecz z tego miejsca
+        scoopAt = bot.world.getTime() + 12;
+        nextLava = bot.world.getTime() + 200;
+        return true;
+    }
+
     /** Czy celownik naprawdę leży na przeciwniku i nie zasłania go żaden blok. */
     private boolean aimingAt(BotController bot, LivingEntity t) {
         Vec3d eye = bot.player.getEyePos();
@@ -111,7 +142,84 @@ public class CombatBehavior implements Behavior {
                 .getType() == HitResult.Type.MISS;
     }
 
-    @Override public void stop(BotController bot) { bot.breaker.stop(bot); chase.reset(); }
+    @Override
+    public void stop(BotController bot) {
+        bot.breaker.stop(bot);
+        chase.reset();
+        swapBack(bot);
+        stapTicks = 0;
+    }
+
+    private void swapBack(BotController bot) {
+        if (returnSlot >= 0 && bot.player != null) bot.player.getInventory().setSelectedSlot(returnSlot);
+        returnSlot = -1;
+    }
+
+    private static int axeSlot(BotController bot) {
+        for (int i = 0; i < 9; i++) {
+            if (bot.player.getInventory().getStack(i).isIn(ItemTags.AXES)) return i;
+        }
+        return -1;
+    }
+
+    /**
+     * Attribute swap: zmiana na siekierę i cios w tym samym ticku. Serwer liczy jeszcze
+     * obrażenia i naładowanie miecza, a siekiera wyłącza tarczę.
+     */
+    private void hit(BotController bot, LivingEntity t) {
+        int swap = t.isBlocking() ? axeSlot(bot) : -1;
+        if (swap >= 0) followUp = true; // stun: drugi cios zaraz po zbiciu tarczy
+        else if (bot.player.fallDistance > 1.5 && SurvivalBehavior.find(bot, Items.MACE) >= 0
+                && SurvivalBehavior.find(bot, Items.MACE) < 9) swap = SurvivalBehavior.find(bot, Items.MACE);
+        int held = bot.player.getInventory().getSelectedSlot();
+        if (swap >= 0 && swap != held) {
+            bot.player.getInventory().setSelectedSlot(swap);
+            returnSlot = held; // wracamy w następnym ticku
+        }
+        bot.interaction.attackEntity(bot.player, t);
+    }
+
+    /** Ruch w walce z graczem: W/S zależnie od dystansu i s-tapu, A/D to strafe. */
+    private void duelMove(BotController bot, double dist) {
+        if (--strafeTicks <= 0) {
+            strafeSide = -strafeSide;
+            strafeTicks = 6 + random.nextInt((int) bot.learning.current[0]);
+        }
+        if (!safeSide(bot, strafeSide)) strafeSide = -strafeSide;
+        if (safeSide(bot, strafeSide)) {
+            bot.input.right = strafeSide > 0;
+            bot.input.left = strafeSide < 0;
+        }
+        if (stapTicks > 0) { // s-tap: chwila S, potem sprint od nowa (mocniejszy odrzut)
+            stapTicks--;
+            bot.input.back = safeSide(bot, 0);
+            bot.player.setSprinting(false);
+            return;
+        }
+        double wanted = switch (tactic) {
+            case KARANIE -> 1.8;
+            case ATAK -> 2.2;
+            case NEUTRAL -> bot.learning.current[1];
+            case KONTRA -> 2.9;
+        };
+        if (bot.player.getHealth() <= 8 && tactic != Brain.Tactic.KARANIE) wanted = 2.9;
+        if (dist > wanted) {
+            bot.input.forward = true;
+            bot.input.sprint = !critNext || tactic == Brain.Tactic.KARANIE;
+        } else if (dist < wanted - 0.5) {
+            bot.input.back = safeSide(bot, 0);
+        }
+    }
+
+    /** Czy krok w bok (1 prawo, -1 lewo) albo w tył (0) nie zrzuci nas w przepaść. */
+    private boolean safeSide(BotController bot, int side) {
+        double yaw = Math.toRadians(bot.player.getYaw());
+        Vec3d forward = new Vec3d(-Math.sin(yaw), 0, Math.cos(yaw));
+        Vec3d dir = side == 0 ? forward.multiply(-1) : new Vec3d(-forward.z * side, 0, forward.x * side);
+        Vec3d next = bot.player.getEntityPos().add(dir.multiply(0.8));
+        BlockPos p = BlockPos.ofFloored(next.x, bot.player.getY() + 0.1, next.z);
+        return !bot.player.isOnGround() || Terrain.safeToStep(bot.world, p) || Terrain.safeToStep(bot.world, p.up());
+    }
 
     @Override
     public void tick(BotController bot) {
@@ -121,6 +229,7 @@ public class CombatBehavior implements Behavior {
         lastSeen = t.getBlockPos();
         seenAt = bot.world.getTime();
         visibleTicks++;
+        swapBack(bot);
         if (t instanceof net.minecraft.entity.player.PlayerEntity rival) {
             bot.learning.engaged(rival, bot.world.getTime());
         }
@@ -136,7 +245,7 @@ public class CombatBehavior implements Behavior {
             if (SurvivalBehavior.find(bot, Items.WATER_BUCKET) >= 0) { pour(bot, cover); return; }
             if (bot.breaker.tick(bot, cover.getBlockPos())) return;
         }
-        if (placeTrap(bot, t)) return;
+        if (placeTrap(bot, t) || pourLava(bot, t)) return;
 
         // Daleko albo na innej wysokości: gonimy (kopanie i słupek)
         double gap = Sensors.reachDistance(bot, t);
@@ -158,23 +267,54 @@ public class CombatBehavior implements Behavior {
         Look.at(bot.player, aimPoint(bot, t).add(drift), 25f);
         boolean ready = bot.player.getAttackCooldownProgress(0.5f) >= 0.95f;
 
-        // Krytyk: podskok, a cios dopiero podczas opadania (bez sprintu)
+        // Przy 4 sercach lub mniej nie skaczemy po kryty, tylko gramy s-tapem
+        boolean low = bot.player.getHealth() <= 8;
+        boolean rival = t instanceof net.minecraft.entity.player.PlayerEntity;
         boolean canCrit = !bot.player.isTouchingWater() && !bot.player.isClimbing()
                 && bot.world.getBlockState(bot.player.getBlockPos().up(2)).isAir();
+        boolean crit = canCrit && critNext && !low && !t.isBlocking();
         boolean falling = !bot.player.isOnGround() && bot.player.getVelocity().y < -0.08;
-        if (canCrit && ready && dist <= ATTACK_REACH) {
+        if (rival) {
+            tactic = Brain.decide(bot, t);
+            bot.tactic = tactic.name();
+            if (tactic == Brain.Tactic.KARANIE) crit = false; // liczy się szybkość
+        } else {
+            tactic = Brain.Tactic.NEUTRAL;
+        }
+        // Stun po zbiciu tarczy: bez czekania na naładowanie
+        if (followUp && returnSlot < 0) {
+            followUp = false;
+            if (dist <= ATTACK_REACH) {
+                bot.interaction.attackEntity(bot.player, t);
+                bot.player.swingHand(Hand.MAIN_HAND);
+            }
+        }
+        // Hit select: w kontrze pozwalamy mu uderzyć pierwszemu (najwyżej 0,6 s)
+        readyTicks = ready && dist <= ATTACK_REACH ? readyTicks + 1 : 0;
+        boolean waiting = rival && tactic == Brain.Tactic.KONTRA && bot.player.hurtTime == 0 && readyTicks < 12;
+        if (crit && ready && dist <= ATTACK_REACH) {
             bot.player.setSprinting(false);
             if (bot.player.isOnGround()) bot.input.jump = true;
         }
 
-        if (dist <= ATTACK_REACH && ready && (!canCrit || falling) && visibleTicks > REACTION && bot.world.getTime() >= nextAttack && aimingAt(bot, t)) {
+        if (!waiting && dist <= ATTACK_REACH && ready && (!crit || falling) && visibleTicks > REACTION
+                && bot.world.getTime() >= nextAttack && aimingAt(bot, t)) {
             // Czasem pudłuje: macha, ale nie trafia
-            if (random.nextDouble() >= MISS_CHANCE) bot.interaction.attackEntity(bot.player, t);
+            if (tactic == Brain.Tactic.KARANIE || random.nextDouble() >= MISS_CHANCE) {
+                hit(bot, t);
+                if (rival) stapTicks = STAP_TICKS;
+            }
             nextAttack = bot.world.getTime() + 8 + random.nextInt(5);
             bot.player.swingHand(Hand.MAIN_HAND);
+            critNext = random.nextDouble() < CRIT_CHANCE;
         }
 
-        if (t instanceof CreeperEntity && !ready) {
+        if (rival) {
+            duelMove(bot, dist);
+            // Jump reset: skok w ticku dostania ciosu zmniejsza odrzut. W kontrze wolimy odskoczyć
+            if (bot.player.hurtTime >= 9 && bot.player.isOnGround() && tactic != Brain.Tactic.KONTRA
+                    && random.nextDouble() < 0.7) bot.input.jump = true;
+        } else if (t instanceof CreeperEntity && !ready) {
             bot.navigator.fleeFrom(bot, t.getEntityPos());    // hit & run
         } else if (dist > bot.learning.current[1]) {
             bot.navigator.move(bot, t.getEntityPos(), !ready);
@@ -183,8 +323,8 @@ public class CombatBehavior implements Behavior {
         } else {
             // Uniki: krok w bok, zmiana strony co 1,5 s
             Vec3d to = t.getEntityPos().subtract(bot.player.getEntityPos()).normalize();
-            double s = (ticks / (int) bot.learning.current[0]) % 2 == 0 ? 1 : -1;
-            bot.navigator.move(bot, bot.player.getEntityPos().add(-to.z * s * 2, 0, to.x * s * 2), false);
+            double side = (ticks / (int) bot.learning.current[0]) % 2 == 0 ? 1 : -1;
+            bot.navigator.move(bot, bot.player.getEntityPos().add(-to.z * side * 2, 0, to.x * side * 2), false);
         }
     }
 }

@@ -11,6 +11,7 @@ public class FleeBehavior implements Behavior {
     @Override
     public boolean canRun(BotController bot) {
         if (bot.sensors.threat == null) return false;
+        if (bot.sensors.target instanceof net.minecraft.entity.player.PlayerEntity) return false;
         if (bot.sensors.enemies >= 3) bot.retreatUntil = bot.world.getTime() + 60;
         long left = bot.retreatUntil - bot.world.getTime();
         return left > 0 && left <= 200; // limit chroni po zmianie świata

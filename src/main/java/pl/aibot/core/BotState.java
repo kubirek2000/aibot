@@ -4,6 +4,7 @@ package pl.aibot.core;
 public enum BotState {
     PRZETRWANIE,
     MIKSTURA,
+    GADZET,
     JEDZENIE,
     UCIECZKA,
     NAPRAWA,

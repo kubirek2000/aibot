@@ -26,7 +26,14 @@ public class SurvivalBehavior implements Behavior {
     private boolean burning(BotController bot) {
         // Płonący, ale zdrowy bot bez wody w pobliżu walczy dalej (ogień sam zgaśnie)
         return bot.player.isInLava() || (bot.player.isOnFire()
-                && bot.player.getHealth() <= 10);
+                && bot.player.getHealth() <= 10 && !fightThroughFire(bot));
+    }
+
+    /** Przeciwnik tuż obok i HP powyżej 3 serc: nie marnujemy czasu na gaszenie. */
+    private boolean fightThroughFire(BotController bot) {
+        LivingEntity t = bot.sensors.target;
+        return t instanceof net.minecraft.entity.player.PlayerEntity && bot.player.getHealth() > 6
+                && bot.player.squaredDistanceTo(t) < 16;
     }
 
     private boolean drowning(BotController bot) {
@@ -35,6 +42,8 @@ public class SurvivalBehavior implements Behavior {
 
     private boolean mustRetreat(BotController bot) {
         LivingEntity t = bot.sensors.threat;
+        // Z graczem, którego atakujemy, walczymy do końca (s-tap zamiast ucieczki)
+        if (bot.sensors.target instanceof net.minecraft.entity.player.PlayerEntity) return false;
         return t != null && !bot.inventory.hasHeal(bot) && bot.player.getHealth() <= 8 && bot.player.squaredDistanceTo(t) < 49;
     }
 
@@ -86,7 +95,7 @@ public class SurvivalBehavior implements Behavior {
     }
 
     private boolean canDouse(BotController bot) {
-        return bot.player.isOnFire() && bot.player.getHealth() <= 10 && !bot.player.isInLava() && !bot.player.isTouchingWater()
+        return bot.player.isOnFire() && !fightThroughFire(bot) && bot.player.getHealth() <= 10 && !bot.player.isInLava() && !bot.player.isTouchingWater()
                 && bot.player.isOnGround() && bot.world.getRegistryKey() != net.minecraft.world.World.NETHER
                 && find(bot, Items.WATER_BUCKET) >= 0;
     }

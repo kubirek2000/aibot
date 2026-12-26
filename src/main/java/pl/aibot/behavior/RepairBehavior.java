@@ -21,6 +21,12 @@ public class RepairBehavior implements Behavior {
 
     @Override
     public boolean canRun(BotController bot) {
+        // Przeciwnik blisko: najpierw walka, mendujemy dopiero po zrobieniu dystansu
+        if (bot.sensors.target instanceof net.minecraft.entity.player.PlayerEntity
+                && bot.player.squaredDistanceTo(bot.sensors.target) < 100) {
+            repairing = false;
+            return false;
+        }
         boolean wanted = bot.player.getHealth() > 8 && needs(bot, repairing ? GOAL : START)
                 && (bot.player.getOffHandStack().isOf(Items.EXPERIENCE_BOTTLE) || find(bot) >= 0);
         if (!wanted) repairing = false;
