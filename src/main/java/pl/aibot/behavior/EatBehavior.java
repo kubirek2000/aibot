@@ -9,6 +9,8 @@ import pl.aibot.util.Look;
 public class EatBehavior implements Behavior {
     private boolean eating;
     private int ticks, retryDelay;
+    private boolean recovering; // leczymy się: min. 2 porcje i co najmniej 6 serc
+    private int portions;
 
     @Override public BotState state() { return BotState.JEDZENIE; }
 
@@ -17,6 +19,12 @@ public class EatBehavior implements Behavior {
         if (eating) return true;
         if (retryDelay > 0) { retryDelay--; return false; }
         float hp = bot.player.getHealth();
+        if (hp <= 10 && !recovering && bot.inventory.hasHeal(bot)) { recovering = true; portions = 0; }
+        if (recovering) {
+            if ((portions < 2 || hp < 12) && bot.inventory.hasHeal(bot)) return true;
+            recovering = false;
+            bot.retreatUntil = bot.world.getTime() + 100; // po leczeniu 5 s ucieczki
+        }
         int food = bot.player.getHungerManager().getFoodLevel();
         LivingEntity t = bot.sensors.threat;
         // W walce leczy się wcześniej (złote jabłko, mikstura)
@@ -31,7 +39,7 @@ public class EatBehavior implements Behavior {
     @Override
     public void tick(BotController bot) {
         if (!eating) {
-            boolean healing = bot.player.getHealth() <= 12 && bot.inventory.hasHeal(bot);
+            boolean healing = (recovering || bot.player.getHealth() <= 12) && bot.inventory.hasHeal(bot);
             if (!bot.inventory.selectConsumable(bot, healing)) { retryDelay = 20; return; }
             bot.interaction.interactItem(bot.player, Hand.MAIN_HAND);
             if (!bot.player.isUsingItem()) { retryDelay = 20; return; }
@@ -39,6 +47,7 @@ public class EatBehavior implements Behavior {
             ticks = 0;
         }
         if (!bot.player.isUsingItem() || ++ticks > 80) {
+            if (recovering && ticks >= 30) portions++; // porcja zjedzona do końca
             stop(bot);
             retryDelay = 10;
             return;

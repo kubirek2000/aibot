@@ -5,6 +5,8 @@ public enum BotState {
     PRZETRWANIE,
     MIKSTURA,
     JEDZENIE,
+    UCIECZKA,
+    NAPRAWA,
     OBRONA,
     WALKA,
     KOPANIE,

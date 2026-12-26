@@ -30,6 +30,8 @@ public class BotController {
     public ClientPlayerInteractionManager interaction;
 
     private final AutoBehavior auto = new AutoBehavior();
+    private final RepairBehavior repair = new RepairBehavior();
+    public long retreatUntil;             // do kiedy uciekamy (czas świata)
     private boolean enabled;
     private Behavior active;
     private ClientWorld lastWorld;
@@ -39,6 +41,8 @@ public class BotController {
             new SurvivalBehavior(),
             new PotionBehavior(),
             new EatBehavior(),
+            new FleeBehavior(),
+            repair,
             new DefenseBehavior(),
             new CombatBehavior(),
             new MiningBehavior(),
@@ -88,7 +92,7 @@ public class BotController {
 
         input.clear();
         sensors.update(this);
-        if (!player.isUsingItem() && !auto.isCrafting()) inventory.tick(this);
+        if (!player.isUsingItem() && !auto.isCrafting() && !repair.isRepairing()) inventory.tick(this);
 
         Behavior next = null;
         for (Behavior b : behaviors) {

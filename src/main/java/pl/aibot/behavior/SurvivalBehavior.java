@@ -19,14 +19,14 @@ public class SurvivalBehavior implements Behavior {
 
     @Override
     public boolean canRun(BotController bot) {
-        return waterTicks > 0 || canDouse(bot) || burning(bot) || drowning(bot) || bot.player.isInsideWall()
+        return waterTicks > 0 || canDouse(bot) || stuckInWeb(bot) || burning(bot) || drowning(bot) || bot.player.isInsideWall()
                 || bot.sensors.fusingCreeper != null || mustRetreat(bot);
     }
 
     private boolean burning(BotController bot) {
         // Płonący, ale zdrowy bot bez wody w pobliżu walczy dalej (ogień sam zgaśnie)
         return bot.player.isInLava() || (bot.player.isOnFire()
-                && (bot.player.getHealth() <= 8 || nearest(bot, true) != null));
+                && bot.player.getHealth() <= 10);
     }
 
     private boolean drowning(BotController bot) {
@@ -44,7 +44,7 @@ public class SurvivalBehavior implements Behavior {
         if (waterTicks > 0) { // po chwili zbieramy wodę z powrotem do wiadra
             bot.player.setPitch(90f);
             if (--waterTicks == 0 && hold(bot, Items.BUCKET)) bot.interaction.interactItem(bot.player, Hand.MAIN_HAND);
-        } else if (canDouse(bot)) {
+        } else if (canDouse(bot) || stuckInWeb(bot)) {
             if (hold(bot, Items.WATER_BUCKET)) {
                 bot.player.setPitch(90f);
                 bot.interaction.interactItem(bot.player, Hand.MAIN_HAND);
@@ -76,19 +76,28 @@ public class SurvivalBehavior implements Behavior {
         }
     }
 
+    /** Stoimy w pajęczynie i mamy wodę, żeby ją zmyć. */
+    private boolean stuckInWeb(BotController bot) {
+        BlockPos p = bot.player.getBlockPos();
+        return (bot.world.getBlockState(p).isOf(net.minecraft.block.Blocks.COBWEB)
+                || bot.world.getBlockState(p.up()).isOf(net.minecraft.block.Blocks.COBWEB))
+                && bot.world.getRegistryKey() != net.minecraft.world.World.NETHER
+                && find(bot, Items.WATER_BUCKET) >= 0;
+    }
+
     private boolean canDouse(BotController bot) {
-        return bot.player.isOnFire() && !bot.player.isInLava() && !bot.player.isTouchingWater()
+        return bot.player.isOnFire() && bot.player.getHealth() <= 10 && !bot.player.isInLava() && !bot.player.isTouchingWater()
                 && bot.player.isOnGround() && bot.world.getRegistryKey() != net.minecraft.world.World.NETHER
                 && find(bot, Items.WATER_BUCKET) >= 0;
     }
 
-    private int find(BotController bot, Item item) {
+    static int find(BotController bot, Item item) {
         for (int i = 0; i < 36; i++) if (bot.player.getInventory().getStack(i).isOf(item)) return i;
         return -1;
     }
 
     /** Bierze przedmiot do ręki; z plecaka najpierw przenosi go na slot 8. */
-    private boolean hold(BotController bot, Item item) {
+    static boolean hold(BotController bot, Item item) {
         int slot = find(bot, item);
         if (slot < 0) return false;
         if (slot >= 9) {

@@ -18,12 +18,14 @@ public class Sensors {
     public LivingEntity threat;        // najbliższe zagrożenie (także gdy tryb NONE)
     public ProjectileEntity projectile;
     public CreeperEntity fusingCreeper;
+    public int enemies;                // widoczni wrogowie w promieniu 12 kratek
 
     public void update(BotController bot) {
         target = null;
         threat = null;
         projectile = null;
         fusingCreeper = null;
+        enemies = 0;
         double bestTarget = TARGET_RANGE * TARGET_RANGE, bestThreat = bestTarget;
         TargetMode mode = bot.config.targetMode;
 
@@ -52,6 +54,7 @@ public class Sensors {
             boolean playerEnabled = mode == TargetMode.PLAYERS || mode == TargetMode.ALL;
             if (player && !playerEnabled && bot.player.getAttacker() != e) continue;
 
+            if (d < 144) enemies++;
             if (d < bestThreat) { bestThreat = d; threat = living; }
 
             boolean allowed = player ? playerEnabled : (mode == TargetMode.MOBS || mode == TargetMode.ALL);

@@ -3,6 +3,9 @@ package pl.aibot.behavior;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.mob.CreeperEntity;
 import net.minecraft.util.Hand;
+import net.minecraft.block.Blocks;
+import net.minecraft.item.Items;
+import net.minecraft.util.math.Direction;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
@@ -22,6 +25,9 @@ public class CombatBehavior implements Behavior {
     private BlockPos lastSeen;
     private long seenAt;
     private int visibleTicks;
+    private final Chase chase = new Chase();
+    private BlockPos water, trap;   // wylana woda do zebrania; nasza pajęczyna
+    private long scoopAt, nextTrap;
 
     @Override public BotState state() { return BotState.WALKA; }
 
@@ -41,7 +47,55 @@ public class CombatBehavior implements Behavior {
         if (hit.getType() == HitResult.Type.BLOCK && bot.breaker.inReach(bot, hit.getBlockPos())
                 && bot.breaker.tick(bot, hit.getBlockPos())) return;
         bot.breaker.stop(bot);
-        if (bot.navigator.goTo(bot, lastSeen, 1.2, true)) last = null; // nikogo tu nie ma
+        if (chase.go(bot, lastSeen)) last = null; // nikogo tu nie ma
+    }
+
+    /** Gdy przeciwnik stoi w pajęczynie, celujemy wyżej, ponad nią. */
+    private Vec3d aimPoint(BotController bot, LivingEntity t) {
+        return bot.world.getBlockState(t.getBlockPos()).isOf(Blocks.COBWEB)
+                ? t.getEyePos() : t.getBoundingBox().getCenter();
+    }
+
+    private BlockHitResult ray(BotController bot, Vec3d to, RaycastContext.FluidHandling fluids) {
+        return bot.world.raycast(new RaycastContext(bot.player.getEyePos(), to,
+                RaycastContext.ShapeType.OUTLINE, fluids, bot.player));
+    }
+
+    private void pour(BotController bot, BlockHitResult web) {
+        if (!SurvivalBehavior.hold(bot, Items.WATER_BUCKET)) return;
+        Look.at(bot.player, Vec3d.ofCenter(web.getBlockPos()), 180f);
+        bot.interaction.interactItem(bot.player, Hand.MAIN_HAND);
+        water = web.getBlockPos().offset(web.getSide()).toImmutable();
+        scoopAt = bot.world.getTime() + 12;
+    }
+
+    private void scoop(BotController bot) {
+        if (bot.breaker.inReach(bot, water) && SurvivalBehavior.hold(bot, Items.BUCKET)) {
+            Look.at(bot.player, Vec3d.ofCenter(water), 180f);
+            bot.interaction.interactItem(bot.player, Hand.MAIN_HAND);
+        }
+        water = null;
+    }
+
+    /** Stawia pajęczynę pod nogami przeciwnika, żeby go spowolnić (najwyżej co 5 s). */
+    private boolean placeTrap(BotController bot, LivingEntity t) {
+        if (bot.world.getTime() < nextTrap || visibleTicks <= REACTION || !t.isOnGround()) return false;
+        BlockPos feet = t.getBlockPos();
+        BlockPos floor = feet.down();
+        Vec3d top = Vec3d.ofBottomCenter(feet);
+        if (bot.player.getEyePos().distanceTo(top) > 4.3 || feet.equals(bot.player.getBlockPos())
+                || !bot.world.getBlockState(feet).isReplaceable()
+                || !bot.world.getBlockState(floor).isSideSolidFullSquare(bot.world, floor, Direction.UP)) return false;
+        BlockHitResult seen = ray(bot, top.add(0, -0.05, 0), RaycastContext.FluidHandling.NONE);
+        if (seen.getType() == HitResult.Type.BLOCK && !seen.getBlockPos().equals(floor)) return false;
+        if (!SurvivalBehavior.hold(bot, Items.COBWEB)) return false;
+        Look.at(bot.player, top, 180f);
+        bot.interaction.interactBlock(bot.player, Hand.MAIN_HAND,
+                new BlockHitResult(top, Direction.UP, floor, false));
+        bot.player.swingHand(Hand.MAIN_HAND);
+        trap = feet.toImmutable();
+        nextTrap = bot.world.getTime() + 100;
+        return true;
     }
 
     /** Czy celownik naprawdę leży na przeciwniku i nie zasłania go żaden blok. */
@@ -50,11 +104,11 @@ public class CombatBehavior implements Behavior {
         Vec3d end = eye.add(bot.player.getRotationVec(1f).multiply(3.0));
         var point = t.getBoundingBox().raycast(eye, end);
         return point.isPresent() && bot.world.raycast(new RaycastContext(eye, point.get(),
-                RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, bot.player))
+                RaycastContext.ShapeType.OUTLINE, RaycastContext.FluidHandling.NONE, bot.player))
                 .getType() == HitResult.Type.MISS;
     }
 
-    @Override public void stop(BotController bot) { bot.breaker.stop(bot); }
+    @Override public void stop(BotController bot) { bot.breaker.stop(bot); chase.reset(); }
 
     @Override
     public void tick(BotController bot) {
@@ -64,16 +118,33 @@ public class CombatBehavior implements Behavior {
         lastSeen = t.getBlockPos();
         seenAt = bot.world.getTime();
         visibleTicks++;
+
+        if (water != null && bot.world.getTime() >= scoopAt) { scoop(bot); return; }
+
+        // Pajęczyna zasłania przeciwnika: zmywamy ją wodą (miecz tylko, gdy brak wiadra)
+        BlockHitResult cover = ray(bot, aimPoint(bot, t), RaycastContext.FluidHandling.NONE);
+        if (cover.getType() == HitResult.Type.BLOCK && !cover.getBlockPos().equals(trap)
+                && bot.world.getBlockState(cover.getBlockPos()).isOf(Blocks.COBWEB)
+                && bot.breaker.inReach(bot, cover.getBlockPos())) {
+            if (water != null) return; // czekamy, aż woda zadziała
+            if (SurvivalBehavior.find(bot, Items.WATER_BUCKET) >= 0) { pour(bot, cover); return; }
+            if (bot.breaker.tick(bot, cover.getBlockPos())) return;
+        }
+        if (placeTrap(bot, t)) return;
+
+        // Daleko albo na innej wysokości: gonimy (kopanie i słupek)
+        double gap = Sensors.reachDistance(bot, t);
+        if (gap > 5 || (gap > ATTACK_REACH && Math.abs(t.getY() - bot.player.getY()) >= 2)) {
+            chase.go(bot, t.getBlockPos());
+            return;
+        }
+        chase.reset();
         bot.breaker.stop(bot);
         bot.inventory.selectWeapon(bot);
         ticks++;
 
         double dist = Sensors.reachDistance(bot, t);
-        if (dist > 5) {
-            bot.navigator.goTo(bot, t.getBlockPos(), 2, true);
-            return;
-        }
-        Look.at(bot.player, t.getBoundingBox().getCenter(), 25f);
+        Look.at(bot.player, aimPoint(bot, t), 25f);
         boolean ready = bot.player.getAttackCooldownProgress(0.5f) >= 0.95f;
 
         // Krytyk: podskok, a cios dopiero podczas opadania (bez sprintu)
