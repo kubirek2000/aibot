@@ -24,7 +24,9 @@ public class AiBotClient implements ClientModInitializer {
 
         // Zaproszenia na duel i komunikaty o meczu (tylko wiadomości systemowe)
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
-            if (!overlay) bot.duels.onMessage(bot, message);
+            if (overlay) return;
+            bot.duels.onMessage(bot, message);
+            bot.toggle.onChat(bot, message.getString());
         });
 
         // false = wiadomość NIE zostaje wysłana na serwer
