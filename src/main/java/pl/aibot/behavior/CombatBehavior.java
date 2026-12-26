@@ -277,7 +277,8 @@ public class CombatBehavior implements Behavior {
         if (rival) {
             tactic = Brain.decide(bot, t);
             bot.tactic = tactic.name();
-            if (tactic == Brain.Tactic.KARANIE) crit = false; // liczy się szybkość
+            critNext = Brain.crit;               // rodzaj ciosu też wybiera nauka
+            crit = canCrit && critNext && !low && !t.isBlocking();
         } else {
             tactic = Brain.Tactic.NEUTRAL;
         }
