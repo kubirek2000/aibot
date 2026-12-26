@@ -230,6 +230,11 @@ public class CombatBehavior implements Behavior {
         seenAt = bot.world.getTime();
         visibleTicks++;
         swapBack(bot);
+        // Nie da się bić z podniesioną tarczą: najpierw ją opuszczamy
+        if (bot.player.isUsingItem() && bot.player.getActiveItem().isOf(Items.SHIELD)) {
+            bot.interaction.stopUsingItem(bot.player);
+            bot.input.use = false;
+        }
         if (t instanceof net.minecraft.entity.player.PlayerEntity rival) {
             bot.learning.engaged(rival, bot.world.getTime());
         }
