@@ -15,11 +15,28 @@ import pl.aibot.util.Sensors;
  */
 public class DefenseBehavior implements Behavior {
     private boolean raised;
+    private static final int MAX_HOLD = 15, PAUSE = 20; // tarcza najwyżej 0,75 s, potem 1 s przerwy
+    private long holdSince = -1, lastWanted, pauseUntil;
 
     @Override public BotState state() { return BotState.OBRONA; }
 
+    /** Pilnuje, żeby tarcza nigdy nie zablokowała ataku na dłużej. */
     @Override
     public boolean canRun(BotController bot) {
+        long now = bot.world.getTime();
+        if (now < pauseUntil && pauseUntil - now <= PAUSE) return false;
+        if (!wantsShield(bot)) return false;
+        if (holdSince < 0 || now - lastWanted > 2 || now < holdSince) holdSince = now;
+        lastWanted = now;
+        if (now - holdSince >= MAX_HOLD) {
+            holdSince = -1;
+            pauseUntil = now + PAUSE;
+            return false;
+        }
+        return true;
+    }
+
+    private boolean wantsShield(BotController bot) {
         ItemStack shield = bot.player.getOffHandStack();
         if (!shield.isOf(Items.SHIELD) || bot.player.getItemCooldownManager().isCoolingDown(shield)) return false;
         if (bot.sensors.projectile != null) return true;
@@ -59,6 +76,7 @@ public class DefenseBehavior implements Behavior {
     @Override
     public void stop(BotController bot) {
         if (raised && bot.player != null && bot.player.isUsingItem()) bot.interaction.stopUsingItem(bot.player);
+        if (raised) bot.input.use = false;
         raised = false;
     }
 }
