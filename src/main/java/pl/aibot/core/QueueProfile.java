@@ -27,7 +27,7 @@ final class QueueProfile {
 
     final int number;
     private final Mode defaultMode;
-    private Entry entry = Entry.KOMENDA;
+    private Entry entry = Entry.MIECZ;
     private Mode mode;
     private String command = "/queue";
     private int slot = 1;
@@ -42,7 +42,7 @@ final class QueueProfile {
     OptionGroup options(Runnable start) {
         return OptionGroup.builder("Kolejka " + number)
                 .option(Options.ofEnum("Tryb", () -> mode, defaultMode, v -> mode = v, Mode.class).build())
-                .option(Options.ofEnum("Jak wejść", () -> entry, Entry.KOMENDA, v -> entry = v, Entry.class).build())
+                .option(Options.ofEnum("Jak wejść", () -> entry, Entry.MIECZ, v -> entry = v, Entry.class).build())
                 .option(Options.ofString("Komenda", () -> command, "/queue", v -> command = v).build())
                 .option(Options.ofNumber("Slot", () -> slot, 1, v -> slot = v).range(1, 9, 1).build())
                 .option(Options.ofString("Własna ścieżka w menu", () -> menu, "", v -> menu = v).build())
