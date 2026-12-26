@@ -7,6 +7,7 @@ public enum BotState {
     OBRONA,
     WALKA,
     KOPANIE,
+    AUTO,
     PODAZANIE,
     BEZCZYNNY
 }

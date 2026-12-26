@@ -13,11 +13,11 @@ import java.util.TreeSet;
 /** Ustawienia. Whitelista jest zapisywana w config/aibot-whitelist.txt. */
 public class BotConfig {
     public enum TargetMode { MOBS, PLAYERS, ALL, NONE }
-    public enum Goal { IDLE, EXPLORE, GOTO, MINE }
+    public enum Goal { IDLE, EXPLORE, GOTO, MINE, AUTO }
 
     public TargetMode targetMode = TargetMode.MOBS;
     public String follow;                 // nick śledzonego gracza lub null
-    public Goal goal = Goal.IDLE;
+    public Goal goal = Goal.AUTO;
     public BlockPos gotoPos;
     public String mineId;                 // np. minecraft:iron_ore
     public int mineRemaining;

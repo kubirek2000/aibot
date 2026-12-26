@@ -56,6 +56,7 @@ public final class ChatCommands {
     private static void goal(BotConfig cfg, String[] a) {
         String kind = a.length > 1 ? a[1].toLowerCase(Locale.ROOT) : "";
         switch (kind) {
+            case "auto" -> cfg.goal = BotConfig.Goal.AUTO;
             case "stoj", "stój", "idle" -> cfg.goal = BotConfig.Goal.IDLE;
             case "eksploruj", "explore" -> cfg.goal = BotConfig.Goal.EXPLORE;
             case "idz", "idź", "goto" -> {
@@ -74,7 +75,7 @@ public final class ChatCommands {
                 cfg.goal = BotConfig.Goal.MINE;
             }
             default -> {
-                BotController.say("Cele: stoj | eksploruj | idz <x y z> | kop <blok> [ile]");
+                BotController.say("Cele: auto | stoj | eksploruj | idz <x y z> | kop <blok> [ile]");
                 return;
             }
         }

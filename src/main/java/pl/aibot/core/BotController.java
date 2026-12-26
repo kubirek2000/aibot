@@ -29,6 +29,7 @@ public class BotController {
     public ClientWorld world;
     public ClientPlayerInteractionManager interaction;
 
+    private final AutoBehavior auto = new AutoBehavior();
     private boolean enabled;
     private Behavior active;
     private ClientWorld lastWorld;
@@ -40,6 +41,7 @@ public class BotController {
             new DefenseBehavior(),
             new CombatBehavior(),
             new MiningBehavior(),
+            auto,
             new FollowBehavior());
 
     public void enable() {
@@ -81,11 +83,11 @@ public class BotController {
         if (world != lastWorld) { resetActions(); lastWorld = world; } // zmiana wymiaru/świata
 
         // Otwarty ekwipunek lub skrzynia: nie przeszkadzamy graczowi
-        if (client.currentScreen instanceof HandledScreen<?>) { resetActions(); return; }
+        if (client.currentScreen instanceof HandledScreen<?> && !auto.ownsScreen()) { resetActions(); return; }
 
         input.clear();
         sensors.update(this);
-        if (!player.isUsingItem()) inventory.tick(this);
+        if (!player.isUsingItem() && !auto.isCrafting()) inventory.tick(this);
 
         Behavior next = null;
         for (Behavior b : behaviors) {
