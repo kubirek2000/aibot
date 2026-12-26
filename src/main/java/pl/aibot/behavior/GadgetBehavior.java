@@ -23,6 +23,12 @@ public class GadgetBehavior implements Behavior {
     @Override public BotState state() { return BotState.GADZET; }
 
     @Override
+    public void newWorld() {
+        nextWind = nextPearl = nextShot = 0;
+        drawing = null;
+    }
+
+    @Override
     public boolean canRun(BotController bot) {
         return pick(bot) != Action.NONE;
     }
@@ -41,7 +47,7 @@ public class GadgetBehavior implements Behavior {
                 && bot.inventory.hasHeal(bot) && has(bot, Items.WIND_CHARGE)) return Action.WIND;
         if (t == null || hp <= 12 || !bot.player.canSee(t)) return Action.NONE;
         if (now >= nextPearl && dist > 16 && dist < 40 && has(bot, Items.ENDER_PEARL)) return Action.PEARL;
-        if (now >= nextShot && dist > 10 && dist < 40 && !t.isBlocking() && rangedWeapon(bot) != null) {
+        if (now >= nextShot && dist > 16 && dist < 40 && !t.isBlocking() && rangedWeapon(bot) != null) {
             return Action.SHOOT;
         }
         return Action.NONE;
@@ -74,7 +80,7 @@ public class GadgetBehavior implements Behavior {
         LivingEntity t = bot.sensors.target;
         Item weapon = drawing != null ? drawing : rangedWeapon(bot);
         // Cel zniknął albo podszedł: chowamy łuk i wracamy do walki wręcz
-        if (t == null || weapon == null || bot.player.distanceTo(t) < 6
+        if (t == null || weapon == null || bot.player.distanceTo(t) < 10
                 || !SurvivalBehavior.hold(bot, weapon)) {
             cancel(bot);
             return;
@@ -107,7 +113,7 @@ public class GadgetBehavior implements Behavior {
 
     private void finishShot(BotController bot) {
         drawing = null;
-        nextShot = bot.world.getTime() + 30;
+        nextShot = bot.world.getTime() + 100; // między strzałami bot goni i bije
     }
 
     private void cancel(BotController bot) {
@@ -139,6 +145,7 @@ public class GadgetBehavior implements Behavior {
     }
 
     private Item rangedWeapon(BotController bot) {
+        if (!bot.config.bow) return null;
         ItemStack held = bot.player.getMainHandStack();
         boolean arrows = has(bot, Items.ARROW) || has(bot, Items.SPECTRAL_ARROW) || has(bot, Items.TIPPED_ARROW)
                 || bot.player.getOffHandStack().isOf(Items.ARROW);

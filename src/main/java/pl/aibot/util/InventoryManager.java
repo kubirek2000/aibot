@@ -7,6 +7,7 @@ import net.minecraft.component.type.AttributeModifiersComponent;
 import net.minecraft.component.type.EquippableComponent;
 import net.minecraft.component.type.FoodComponent;
 import net.minecraft.component.type.PotionContentsComponent;
+import net.minecraft.enchantment.Enchantments;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.attribute.EntityAttributes;
 import net.minecraft.entity.effect.StatusEffectInstance;
@@ -70,7 +71,17 @@ public class InventoryManager {
         double damage = attribute(s, EquipmentSlot.MAINHAND, EntityAttributes.ATTACK_DAMAGE);
         if (damage <= 0) return 0;
         double speed = 4 + attribute(s, EquipmentSlot.MAINHAND, EntityAttributes.ATTACK_SPEED);
-        return (1 + damage) * Math.min(speed, 2) + s.getEnchantments().getSize() * 0.3;
+        int sharp = sharpness(s);
+        if (sharp > 0) damage += 0.5 * sharp + 0.5; // tyle Sharpness dodaje w grze
+        // Inne zaklęcia tylko rozstrzygają między bronią o tych samych obrażeniach
+        return (1 + damage) * Math.min(speed, 2) + s.getEnchantments().getSize() * 0.01;
+    }
+
+    private static int sharpness(ItemStack s) {
+        for (var e : s.getEnchantments().getEnchantmentEntries()) {
+            if (e.getKey().matchesKey(Enchantments.SHARPNESS)) return e.getIntValue();
+        }
+        return 0;
     }
 
     private double toolScore(ItemStack s, String suffix, BlockState sample) {
@@ -189,8 +200,27 @@ public class InventoryManager {
     // ---------- wybór na żądanie ----------
 
     public void selectWeapon(BotController bot) {
-        int slot = best(bot.player.getInventory(), this::weaponScore);
-        if (slot >= 0 && slot < 9) bot.player.getInventory().setSelectedSlot(slot);
+        PlayerInventory inv = bot.player.getInventory();
+        // Najpierw najlepsza broń z paska; przy remisie zawsze ta bardziej po lewej
+        int slot = -1;
+        double top = 0;
+        for (int i = 0; i < 9; i++) {
+            double v = weaponScore(inv.getStack(i));
+            if (v > top) { top = v; slot = i; }
+        }
+        if (slot < 0) slot = best(inv, this::weaponScore); // na pasku nic: szukamy w plecaku
+        if (slot >= 9 && bot.player.currentScreenHandler == bot.player.playerScreenHandler) {
+            swap(bot, screenSlot(slot), WEAPON); // broń leżała w plecaku
+            slot = WEAPON;
+        }
+        if (slot >= 0 && slot < 9) { inv.setSelectedSlot(slot); return; }
+        // Brak broni: nie zostajemy z łukiem w ręce, bijemy czymkolwiek innym
+        ItemStack held = bot.player.getMainHandStack();
+        if (!held.isOf(Items.BOW) && !held.isOf(Items.CROSSBOW)) return;
+        for (int i = 0; i < 9; i++) {
+            ItemStack s = inv.getStack(i);
+            if (!s.isOf(Items.BOW) && !s.isOf(Items.CROSSBOW)) { inv.setSelectedSlot(i); return; }
+        }
     }
 
     public void selectTool(BotController bot, BlockState state) {

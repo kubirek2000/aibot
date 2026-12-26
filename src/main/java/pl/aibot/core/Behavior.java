@@ -12,4 +12,7 @@ public interface Behavior {
 
     /** Sprzątanie przy oddaniu sterowania lub wyłączeniu bota. */
     default void stop(BotController bot) {}
+
+    /** Nowy świat (np. kolejna arena): zapomnij czasy i cele z poprzedniego. */
+    default void newWorld() {}
 }

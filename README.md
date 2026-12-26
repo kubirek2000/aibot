@@ -1,1 +1,23 @@
-[README.md](https://github.com/user-attachments/files/36877038/README.md)
+# AI Bot (Fabric, Minecraft 1.21.11)
+
+## Budowanie
+Wymagany JDK 21 lub nowszy (Gradle 9 działa na 17+, mod kompiluje się do 21).
+
+    ./gradlew build          # Windows: gradlew.bat build
+
+Wynik: `build/libs/aibot-1.0.0.jar` (nie ten z dopiskiem -sources).
+Wrzuć go do `.minecraft/mods/` razem z Fabric API 1.21.11.
+
+## Komendy (na czacie, nie są wysyłane na serwer)
+    ./aion  ./aioff  ./aistatus
+    ./aipulapki on|off (pajęczyny i lawa, domyślnie wyłączone)
+    ./ailuk on|off    (łuk i kusza, domyślnie wyłączone)
+    ./aiauto on|off   (sam włącza walkę w meczu, usypia w lobby)
+    ./aitarget mobs|players|all|none
+    ./aifollow <nick>|off
+    ./aitrust add|remove <nick>
+    ./aigoal stoj | eksploruj | idz <x> <y> <z> | kop <blok> [ile]
+
+## Uwagi
+- F3+P wyłącza pauzę po utracie fokusu okna (singleplayer).
+- Większość publicznych serwerów zabrania botów. Używaj na własnym świecie lub za zgodą administracji.

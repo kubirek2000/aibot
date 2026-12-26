@@ -44,6 +44,16 @@ public class CombatBehavior implements Behavior {
 
     @Override public BotState state() { return BotState.WALKA; }
 
+    // Czas świata na nowej arenie bywa mniejszy, więc stare "nie bij przed X" blokowałoby ciosy
+    @Override
+    public void newWorld() {
+        nextAttack = nextTrap = nextLava = nextDrift = scoopAt = seenAt = 0;
+        last = null;
+        water = trap = null;
+        followUp = false;
+        readyTicks = visibleTicks = 0;
+    }
+
     @Override
     public boolean canRun(BotController bot) {
         if (bot.sensors.target != null) return true;
@@ -138,7 +148,7 @@ public class CombatBehavior implements Behavior {
         Vec3d end = eye.add(bot.player.getRotationVec(1f).multiply(3.0));
         var point = t.getBoundingBox().raycast(eye, end);
         return point.isPresent() && bot.world.raycast(new RaycastContext(eye, point.get(),
-                RaycastContext.ShapeType.OUTLINE, RaycastContext.FluidHandling.NONE, bot.player))
+                RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, bot.player))
                 .getType() == HitResult.Type.MISS;
     }
 
@@ -196,13 +206,8 @@ public class CombatBehavior implements Behavior {
             bot.player.setSprinting(false);
             return;
         }
-        double wanted = switch (tactic) {
-            case KARANIE -> 1.8;
-            case ATAK -> 2.2;
-            case NEUTRAL -> bot.learning.current[1];
-            case KONTRA -> 2.6;
-        };
-        if (bot.player.getHealth() <= 8 && tactic != Brain.Tactic.KARANIE) wanted = 2.6;
+        // Zawsze napieramy: nie trzymamy dystansu i nie czekamy na cios przeciwnika
+        double wanted = tactic == Brain.Tactic.KARANIE ? 1.8 : 2.2;
         if (dist > wanted) {
             bot.input.forward = true;
             bot.input.sprint = !critNext || tactic == Brain.Tactic.KARANIE;
@@ -235,6 +240,13 @@ public class CombatBehavior implements Behavior {
             bot.interaction.stopUsingItem(bot.player);
             bot.input.use = false;
         }
+        // Naciągnięty łuk/kusza też blokuje ciosy: najpierw zmiana broni, potem puszczamy
+        if (bot.player.isUsingItem() && (bot.player.getActiveItem().isOf(Items.BOW)
+                || bot.player.getActiveItem().isOf(Items.CROSSBOW))) {
+            bot.inventory.selectWeapon(bot);
+            bot.interaction.stopUsingItem(bot.player);
+            bot.input.use = false;
+        }
         if (t instanceof net.minecraft.entity.player.PlayerEntity rival) {
             bot.learning.engaged(rival, bot.world.getTime());
         }
@@ -250,7 +262,9 @@ public class CombatBehavior implements Behavior {
             if (SurvivalBehavior.find(bot, Items.WATER_BUCKET) >= 0) { pour(bot, cover); return; }
             if (bot.breaker.tick(bot, cover.getBlockPos())) return;
         }
-        if (placeTrap(bot, t) || pourLava(bot, t)) return;
+        // Pułapki tylko na życzenie i nigdy, gdy można już uderzyć
+        if (bot.config.traps && Sensors.reachDistance(bot, t) > ATTACK_REACH
+                && (placeTrap(bot, t) || pourLava(bot, t))) return;
 
         // Daleko albo na innej wysokości: gonimy (kopanie i słupek)
         double gap = Sensors.reachDistance(bot, t);
@@ -297,7 +311,7 @@ public class CombatBehavior implements Behavior {
         }
         // Cios czeka za długo: odpuszczamy kryta i nie wymagamy idealnego celownika
         readyTicks = ready && dist <= ATTACK_REACH + 0.3 ? readyTicks + 1 : 0;
-        boolean overdue = readyTicks > 8;
+        boolean overdue = readyTicks > 2; // nie czekamy na idealnego kryta
         if (overdue) crit = false;
         if (crit && ready && dist <= ATTACK_REACH) {
             bot.player.setSprinting(false);

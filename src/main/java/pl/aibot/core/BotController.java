@@ -108,7 +108,12 @@ public class BotController {
             disable("śmierć postaci"); return;
         }
         if (player.isSpectator() && !duels.active() && !toggle.on()) { disable("tryb obserwatora"); return; }
-        if (world != lastWorld) { resetActions(); lastWorld = world; } // zmiana wymiaru/świata
+        if (world != lastWorld) {
+            resetActions();
+            behaviors.forEach(Behavior::newWorld);
+            retreatUntil = 0;
+            lastWorld = world;
+        } // zmiana wymiaru/świata
 
         if (duels.tick(this)) return; // lobby, menu kolejki, czekanie na mecz
         if (toggle.tick(this)) return; // ./aiauto: poza meczem nic nie robimy
