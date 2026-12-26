@@ -31,6 +31,12 @@ public final class AiBotGui implements WalksyLibApi {
 
         AiBotKeys.register();
         Category.Builder queues = Category.builder("Tryby kolejek");
+        OptionGroup.Builder quick = OptionGroup.builder("Wejdź na tryb (klika miecz)");
+        for (String mode : Duels.MODES) {
+            quick.option(Options.ofButton(mode, inGame(() -> duels.joinMode(bot, mode))).build());
+        }
+        quick.option(Options.ofButton("Bot wybiera sam", inGame(() -> duels.joinMode(bot, "auto"))).build());
+        queues.group(quick.build());
         for (QueueProfile profile : QueueProfile.ALL) {
             queues.group(profile.options(inGame(() -> profile.start(bot))));
         }
