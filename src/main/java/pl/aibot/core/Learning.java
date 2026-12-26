@@ -53,6 +53,7 @@ public class Learning {
 
     private void result(boolean won) {
         opponent = null;
+        BotController.INSTANCE.duels.result(won);
         pl.aibot.behavior.Brain.end(won);
         trialFights++;
         if (won) { wins++; trialWins++; } else losses++;
