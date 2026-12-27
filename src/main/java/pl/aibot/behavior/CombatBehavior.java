@@ -14,6 +14,7 @@ import net.minecraft.world.RaycastContext;
 import net.minecraft.util.math.Vec3d;
 import pl.aibot.core.*;
 import pl.aibot.nav.Terrain;
+import pl.aibot.util.AimHumanizer;
 import pl.aibot.util.Look;
 import pl.aibot.util.Sensors;
 
@@ -30,7 +31,7 @@ public class CombatBehavior implements Behavior {
     private final Chase chase = new Chase();
     private BlockPos water, trap;   // wylana woda do zebrania; nasza pajęczyna
     private long scoopAt, nextTrap, nextAttack, nextDrift;
-    private static final double MISS_CHANCE = 0.15;  // 15% ciosów w powietrze
+    private final AimHumanizer aim = new AimHumanizer();
     private final java.util.Random random = new java.util.Random();
     private Vec3d drift = Vec3d.ZERO;                // chwiejność celowania
 
@@ -51,6 +52,7 @@ public class CombatBehavior implements Behavior {
         last = null;
         water = trap = null;
         followUp = false;
+        aim.reset();
         readyTicks = visibleTicks = 0;
     }
 
@@ -283,7 +285,8 @@ public class CombatBehavior implements Behavior {
                     random.nextGaussian() * 0.18);
             nextDrift = bot.world.getTime() + 6 + random.nextInt(6);
         }
-        float aimError = Look.at(bot.player, aimPoint(bot, t).add(drift), 25f);
+        Vec3d point = aim.apply(bot.player.getEyePos(), aimPoint(bot, t).add(drift), t.getWidth());
+        float aimError = Look.at(bot.player, point, 25f);
         boolean ready = bot.player.getAttackCooldownProgress(0.5f) >= 0.95f;
 
         // Przy 4 sercach lub mniej nie skaczemy po kryty, tylko gramy s-tapem
@@ -320,15 +323,16 @@ public class CombatBehavior implements Behavior {
 
         if (dist <= ATTACK_REACH && ready && (!crit || falling) && visibleTicks > REACTION
                 && bot.world.getTime() >= nextAttack
-                && (aimingAt(bot, t) || (overdue && aimError < 12f && bot.player.canSee(t)))) {
+                && (aim.missing() ? aimError < 8f // pudło: czekamy, aż kamera zjedzie obok
+                        : aimingAt(bot, t) || (overdue && aimError < 12f && bot.player.canSee(t)))) {
             readyTicks = 0;
-            // Czasem pudłuje: macha, ale nie trafia
-            if (tactic == Brain.Tactic.KARANIE || random.nextDouble() >= MISS_CHANCE) {
+            if (!aim.missing()) { // przy pudle tylko zamach w powietrze
                 hit(bot, t);
                 if (rival) stapTicks = STAP_TICKS;
             }
             nextAttack = bot.world.getTime() + 8 + random.nextInt(5);
             bot.player.swingHand(Hand.MAIN_HAND);
+            aim.onSwing();
             critNext = random.nextDouble() < CRIT_CHANCE;
         }
 
