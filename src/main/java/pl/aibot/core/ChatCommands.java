@@ -80,6 +80,10 @@ public final class ChatCommands {
                 cfg.debug = !cfg.debug;
                 BotController.say("Podgląd walki: " + (cfg.debug ? "włączony" : "wyłączony"));
             }
+            case "./aiwybuchy" -> {
+                cfg.blast = !arg.equalsIgnoreCase("off");
+                BotController.say("Ochrona przed wybuchami: " + (cfg.blast ? "WŁĄCZONA" : "WYŁĄCZONA"));
+            }
             case "./ailuk" -> {
                 cfg.bow = arg.equalsIgnoreCase("on");
                 BotController.say("Łuk i kusza: " + (cfg.bow ? "WŁĄCZONE" : "WYŁĄCZONE (./ailuk on|off)"));
@@ -92,7 +96,7 @@ public final class ChatCommands {
             case "./aiprogress" -> bot.progress(!arg.equalsIgnoreCase("off"));
             case "./aistats" -> BotController.say(bot.learning.stats());
             case "./aigoal" -> goal(cfg, a);
-            default -> BotController.say("Komendy: ./aigui ./aion ./aioff ./aistatus ./aitarget ./aifollow ./aigoal ./aitrust ./aimode ./aiqueue ./aiduel ./aipvp ./aiprogress ./aidebug ./aiauto ./ailuk ./aipulapki");
+            default -> BotController.say("Komendy: ./aigui ./aion ./aioff ./aistatus ./aitarget ./aifollow ./aigoal ./aitrust ./aimode ./aiqueue ./aiduel ./aipvp ./aiprogress ./aidebug ./aiauto ./ailuk ./aipulapki ./aiwybuchy");
         }
     }
 
