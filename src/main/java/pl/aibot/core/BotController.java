@@ -44,6 +44,7 @@ public class BotController {
 
     /** Kolejność listy = priorytet. */
     private final List<Behavior> behaviors = List.of(
+            new ExplosionBehavior(),
             new SurvivalBehavior(),
             new PotionBehavior(),
             new GadgetBehavior(),
