@@ -2,6 +2,7 @@ package pl.aibot.core;
 
 /** Stany maszyny. Kolejność deklaracji = priorytet (od najwyższego). */
 public enum BotState {
+    OSLONA,
     PRZETRWANIE,
     MIKSTURA,
     GADZET,
