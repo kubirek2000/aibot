@@ -28,6 +28,7 @@ public class BotConfig {
     public boolean progress;              // ./aiprogress: rozwój aż do diamentowego sprzętu
     public boolean bow;                   // ./ailuk: czy wolno strzelać z łuku i kuszy
     public boolean traps;                 // ./aipulapki: pajęczyny i lawa
+    public boolean blast = true;          // ./aiwybuchy: ściana i tarcza przed wybuchami
     public boolean debug;                 // ./aidebug: co sekundę stan walki
 
     private final Set<String> trusted = new TreeSet<>();
