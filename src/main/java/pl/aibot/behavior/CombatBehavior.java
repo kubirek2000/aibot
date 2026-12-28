@@ -15,6 +15,7 @@ import net.minecraft.util.math.Vec3d;
 import pl.aibot.core.*;
 import pl.aibot.nav.Terrain;
 import pl.aibot.util.AimHumanizer;
+import pl.aibot.util.Gaze;
 import pl.aibot.util.Look;
 import pl.aibot.util.Sensors;
 
@@ -30,10 +31,9 @@ public class CombatBehavior implements Behavior {
     private int visibleTicks;
     private final Chase chase = new Chase();
     private BlockPos water, trap;   // wylana woda do zebrania; nasza pajęczyna
-    private long scoopAt, nextTrap, nextAttack, nextDrift;
+    private long scoopAt, nextTrap, nextAttack;
     private final AimHumanizer aim = new AimHumanizer();
     private final java.util.Random random = new java.util.Random();
-    private Vec3d drift = Vec3d.ZERO;                // chwiejność celowania
 
     private static final int STAP_TICKS = 3;         // ile ticków trzymamy S po ciosie
     private static final double CRIT_CHANCE = 0.35;  // reszta to ciosy w sprincie
@@ -48,7 +48,7 @@ public class CombatBehavior implements Behavior {
     // Czas świata na nowej arenie bywa mniejszy, więc stare "nie bij przed X" blokowałoby ciosy
     @Override
     public void newWorld() {
-        nextAttack = nextTrap = nextLava = nextDrift = scoopAt = seenAt = 0;
+        nextAttack = nextTrap = nextLava = scoopAt = seenAt = 0;
         last = null;
         water = trap = null;
         followUp = false;
@@ -208,12 +208,12 @@ public class CombatBehavior implements Behavior {
 
     /** Ruch w walce z graczem: W/S zależnie od dystansu i s-tapu, A/D to strafe. */
     private void duelMove(BotController bot, double dist) {
-        if (--strafeTicks <= 0) {
-            strafeSide = -strafeSide;
-            strafeTicks = 6 + random.nextInt((int) bot.learning.current[0]);
+        if (--strafeTicks <= 0) { // bok, prosto, bok...
+            strafeSide = strafeSide == 0 ? (random.nextBoolean() ? 1 : -1) : 0;
+            strafeTicks = 12 + random.nextInt((int) bot.learning.current[0]);
         }
-        if (!safeSide(bot, strafeSide)) strafeSide = -strafeSide;
-        if (safeSide(bot, strafeSide)) {
+        if (strafeSide != 0 && !safeSide(bot, strafeSide)) strafeSide = -strafeSide;
+        if (strafeSide != 0 && dist <= 3.2 && safeSide(bot, strafeSide)) {
             bot.input.right = strafeSide > 0;
             bot.input.left = strafeSide < 0;
         }
@@ -292,12 +292,8 @@ public class CombatBehavior implements Behavior {
         ticks++;
 
         double dist = Sensors.reachDistance(bot, t);
-        if (bot.world.getTime() >= nextDrift) {
-            drift = new Vec3d(random.nextGaussian() * 0.18, random.nextGaussian() * 0.25,
-                    random.nextGaussian() * 0.18);
-            nextDrift = bot.world.getTime() + 6 + random.nextInt(6);
-        }
-        Vec3d point = aim.apply(bot.player.getEyePos(), aimPoint(bot, t).add(drift), t.getWidth());
+        Vec3d watched = bot.gaze.combat(bot.player.getEyePos(), aimPoint(bot, t), bot.world.getTime());
+        Vec3d point = aim.apply(bot.player.getEyePos(), watched, t.getWidth());
         float aimError = Look.at(bot.player, point, 25f);
         // Siekiera lub maczuga zbije tarczę albo mocno uderzy: nie czekamy, atakujemy
         boolean breaker = t.getMainHandStack().isIn(ItemTags.AXES) || t.getMainHandStack().isOf(Items.MACE);
@@ -342,7 +338,7 @@ public class CombatBehavior implements Behavior {
         if (dist <= ATTACK_REACH && ready && (!crit || falling) && visibleTicks > REACTION
                 && bot.world.getTime() >= nextAttack
                 && (aim.missing() ? aimError < 8f // pudło: czekamy, aż kamera zjedzie obok
-                        : aimingAt(bot, t) || (overdue && aimError < 12f && bot.player.canSee(t)))) {
+                        : !bot.gaze.distracted() && aimingAt(bot, t))) {
             readyTicks = 0;
             if (!aim.missing()) { // przy pudle tylko zamach w powietrze
                 hit(bot, t);
@@ -360,17 +356,16 @@ public class CombatBehavior implements Behavior {
                     visibleTicks, tactic, bot.player.getInventory().getSelectedSlot() + 1));
         }
 
+        boolean airborne = !bot.player.isOnGround() && !bot.player.isTouchingWater() && !lava;
         if (lava) { // w lawie bez przerwy napieramy
             bot.input.forward = dist > 1.8;
             bot.input.sprint = true;
             bot.input.jump = t.getY() >= bot.player.getY() - 0.5;
         } else if (rival) {
             duelMove(bot, dist);
-            // Jump reset: skok w ticku dostania ciosu zmniejsza odrzut. W kontrze wolimy odskoczyć
-            if (bot.player.hurtTime >= 9 && bot.player.isOnGround() && tactic != Brain.Tactic.KONTRA
-                    && random.nextDouble() < 0.7) bot.input.jump = true;
+            if (airborne && crit) bot.input.sprint = false;
         } else if (t instanceof CreeperEntity && !ready) {
-            bot.navigator.fleeFrom(bot, t.getEntityPos());    // hit & run
+            bot.navigator.backOff(bot, t.getEntityPos());    // hit & run
         } else if (dist > bot.learning.current[1]) {
             bot.navigator.move(bot, t.getEntityPos(), !ready);
         } else if (dist < 1.8) {

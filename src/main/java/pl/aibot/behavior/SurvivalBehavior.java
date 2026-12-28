@@ -81,8 +81,6 @@ public class SurvivalBehavior implements Behavior {
             bot.input.forward = bot.world.getBlockState(bot.player.getBlockPos().up(2)).blocksMovement();
         } else {
             bot.navigator.fleeFrom(bot, bot.sensors.threat.getEntityPos());
-            Vec3d away = bot.player.getEntityPos().multiply(2).subtract(bot.sensors.threat.getEntityPos());
-            Look.at(bot.player, new Vec3d(away.x, bot.player.getEyeY(), away.z), 40f);
         }
     }
 

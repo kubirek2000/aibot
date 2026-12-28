@@ -57,7 +57,7 @@ public class FollowBehavior implements Behavior {
                 if (Terrain.standable(bot.world, p)) return p;
             }
         }
-        bot.player.setYaw(bot.player.getYaw() + 120); // ślepy zaułek: zawracamy
+        bot.player.setYaw(bot.player.getYaw() + 12); // ślepy zaułek: powoli się rozglądamy
         return null;
     }
 

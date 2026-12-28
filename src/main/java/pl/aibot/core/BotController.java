@@ -19,6 +19,7 @@ public class BotController {
     public final BotConfig config = new BotConfig();
     public final InputController input = new InputController();
     public final Navigator navigator = new Navigator();
+    public final Gaze gaze = new Gaze();
     public final BlockBreaker breaker = new BlockBreaker();
     public final InventoryManager inventory = new InventoryManager();
     public final Sensors sensors = new Sensors();
@@ -37,7 +38,6 @@ public class BotController {
     private final RepairBehavior repair = new RepairBehavior();
     public long retreatUntil;             // do kiedy uciekamy (czas świata)
     public final Learning learning = new Learning();
-    private int celebrate;
     private boolean enabled;
     private Behavior active;
     private ClientWorld lastWorld;
@@ -128,22 +128,11 @@ public class BotController {
 
         inventory.totem(this);
 
-        // Radość po wygranej: skoki i obroty, gdy nic nam nie grozi
+        // Po wygranej
         if (learning.checkWin(world.getTime())) {
-            celebrate = 40;
             // Po zabójstwie, gdy w pobliżu nikogo nie ma: koniec polowania na ludzi, tylko chodzimy
             if (!Sensors.playerNearby(this, 30)) roam();
         }
-        if (celebrate > 0 && sensors.threat == null) {
-            if (active != null) active.stop(this);
-            active = null;
-            celebrate--;
-            input.jump = true;
-            player.setYaw(player.getYaw() + 27f);
-            input.apply(client);
-            return;
-        }
-
         Behavior next = null;
         for (Behavior b : behaviors) {
             if (b.canRun(this)) { next = b; break; }
@@ -154,6 +143,7 @@ public class BotController {
             active = next;
         }
         if (active != null) active.tick(this);
+        else if (player.isOnGround()) glanceAround();
         navigator.floatInWater(this);
         input.apply(client);
     }
@@ -213,5 +203,21 @@ public class BotController {
     public static void say(String msg) {
         ClientPlayerEntity p = MinecraftClient.getInstance().player;
         if (p != null) p.sendMessage(Text.literal("§b[AI]§r " + msg), false);
+    }
+
+    private float idleYaw, idlePitch;
+    private long idleNext;
+
+    /** Gdy bot nic nie robi, co jakiś czas spokojnie rozgląda się po okolicy. */
+    private void glanceAround() {
+        long now = world.getTime();
+        if (now >= idleNext || idleNext - now > 200) {
+            idleNext = now + 30 + (long) (Math.random() * 70);
+            idleYaw = player.getYaw() + (float) (Math.random() * 140 - 70);
+            idlePitch = (float) (Math.random() * 35 - 8);
+        }
+        double yaw = Math.toRadians(idleYaw + 90), pitch = Math.toRadians(idlePitch);
+        pl.aibot.util.Look.at(player, player.getEyePos().add(Math.cos(yaw) * 4,
+                -Math.tan(pitch) * 4, Math.sin(yaw) * 4), 12f);
     }
 }
