@@ -10,7 +10,8 @@ import pl.aibot.core.*;
 
 /** Naprawa zbroi z Naprawą (Mending): butelki XP w drugiej ręce, rzut pod siebie i ucieczka. */
 public class RepairBehavior implements Behavior {
-    private static final int START = 120, GOAL = 360;
+    private static final int START = 360;     // próg "niskiej" wytrzymałości
+    private static final double SAFE = 30;    // tyle kratek bez przeciwnika
     private boolean repairing;
     private int delay;
 
@@ -21,27 +22,29 @@ public class RepairBehavior implements Behavior {
 
     @Override
     public boolean canRun(BotController bot) {
-        // Przeciwnik blisko: najpierw walka, mendujemy dopiero po zrobieniu dystansu
-        if (bot.sensors.target instanceof net.minecraft.entity.player.PlayerEntity
-                && bot.player.squaredDistanceTo(bot.sensors.target) < 100) {
+        // Przeciwnik w promieniu 30 kratek: przerywamy i od razu wracamy do walki
+        if (pl.aibot.util.Sensors.playerNearby(bot, SAFE) || (bot.sensors.threat != null
+                && bot.player.squaredDistanceTo(bot.sensors.threat) < SAFE * SAFE)) {
             repairing = false;
             return false;
         }
-        boolean wanted = bot.player.getHealth() > 8 && needs(bot, repairing ? GOAL : START)
+        boolean wanted = bot.player.getHealth() > 8 && needs(bot, repairing)
                 && (bot.player.getOffHandStack().isOf(Items.EXPERIENCE_BOTTLE) || find(bot) >= 0);
         if (!wanted) repairing = false;
         return wanted;
     }
 
     /** Czy któraś część zbroi z Naprawą ma mniej wytrzymałości niż podany próg. */
-    private boolean needs(BotController bot, int limit) {
+    private boolean needs(BotController bot, boolean finishing) {
         for (EquipmentSlot slot : new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST,
                 EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
             ItemStack s = bot.player.getEquippedStack(slot);
             if (!s.isDamageable() || s.getEnchantments().getEnchantments().stream()
                     .noneMatch(e -> e.matchesKey(Enchantments.MENDING))) continue;
             int left = s.getMaxDamage() - s.getDamage();
-            if (left < Math.min(limit, s.getMaxDamage() - 3)) return true; // słabsza zbroja: prawie pełna
+            // Start: poniżej progu (najwyżej 2/3 maksimum). Potem naprawiamy cały set
+            int limit = finishing ? s.getMaxDamage() - 3 : Math.min(START, s.getMaxDamage() * 2 / 3);
+            if (left < limit) return true;
         }
         return false;
     }
@@ -57,7 +60,6 @@ public class RepairBehavior implements Behavior {
     public void tick(BotController bot) {
         repairing = true;
         bot.breaker.stop(bot);
-        if (bot.sensors.threat != null) bot.navigator.fleeFrom(bot, bot.sensors.threat.getEntityPos());
         bot.player.setPitch(90f);
         if (delay > 0) { delay--; return; }
 

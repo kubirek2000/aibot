@@ -154,8 +154,23 @@ public class CombatBehavior implements Behavior {
                 .getType() == HitResult.Type.MISS;
     }
 
+    private void raiseShield(BotController bot) {
+        var off = bot.player.getOffHandStack();
+        if (!off.isOf(Items.SHIELD) || bot.player.getItemCooldownManager().isCoolingDown(off)) return;
+        if (!bot.player.isUsingItem()) bot.interaction.interactItem(bot.player, Hand.OFF_HAND);
+        bot.input.use = bot.player.isUsingItem();
+    }
+
+    private void lowerShield(BotController bot) {
+        if (bot.player == null || bot.interaction == null || !bot.player.isUsingItem()
+                || !bot.player.getActiveItem().isOf(Items.SHIELD)) return;
+        bot.interaction.stopUsingItem(bot.player);
+        bot.input.use = false;
+    }
+
     @Override
     public void stop(BotController bot) {
+        lowerShield(bot);
         bot.breaker.stop(bot);
         chase.reset();
         swapBack(bot);
@@ -237,11 +252,6 @@ public class CombatBehavior implements Behavior {
         seenAt = bot.world.getTime();
         visibleTicks++;
         swapBack(bot);
-        // Nie da się bić z podniesioną tarczą: najpierw ją opuszczamy
-        if (bot.player.isUsingItem() && bot.player.getActiveItem().isOf(Items.SHIELD)) {
-            bot.interaction.stopUsingItem(bot.player);
-            bot.input.use = false;
-        }
         // Naciągnięty łuk/kusza też blokuje ciosy: najpierw zmiana broni, potem puszczamy
         if (bot.player.isUsingItem() && (bot.player.getActiveItem().isOf(Items.BOW)
                 || bot.player.getActiveItem().isOf(Items.CROSSBOW))) {
@@ -270,7 +280,9 @@ public class CombatBehavior implements Behavior {
 
         // Daleko albo na innej wysokości: gonimy (kopanie i słupek)
         double gap = Sensors.reachDistance(bot, t);
-        if (gap > 5 || (gap > ATTACK_REACH && Math.abs(t.getY() - bot.player.getY()) >= 2)) {
+        boolean lava = SurvivalBehavior.lavaFight(bot, t);
+        if (!lava && (gap > 5 || (gap > ATTACK_REACH && Math.abs(t.getY() - bot.player.getY()) >= 2))) {
+            lowerShield(bot);
             chase.go(bot, t.getBlockPos());
             return;
         }
@@ -287,12 +299,14 @@ public class CombatBehavior implements Behavior {
         }
         Vec3d point = aim.apply(bot.player.getEyePos(), aimPoint(bot, t).add(drift), t.getWidth());
         float aimError = Look.at(bot.player, point, 25f);
-        boolean ready = bot.player.getAttackCooldownProgress(0.5f) >= 0.95f;
+        // Siekiera lub maczuga zbije tarczę albo mocno uderzy: nie czekamy, atakujemy
+        boolean breaker = t.getMainHandStack().isIn(ItemTags.AXES) || t.getMainHandStack().isOf(Items.MACE);
+        boolean ready = bot.player.getAttackCooldownProgress(0.5f) >= (breaker && dist < 3.5 ? 0.8f : 0.95f);
 
         // Przy 4 sercach lub mniej nie skaczemy po kryty, tylko gramy s-tapem
         boolean low = bot.player.getHealth() <= 8;
         boolean rival = t instanceof net.minecraft.entity.player.PlayerEntity;
-        boolean canCrit = !bot.player.isTouchingWater() && !bot.player.isClimbing()
+        boolean canCrit = !lava && !bot.player.isTouchingWater() && !bot.player.isClimbing()
                 && bot.world.getBlockState(bot.player.getBlockPos().up(2)).isAir();
         boolean crit = canCrit && critNext && !low && !t.isBlocking();
         boolean falling = !bot.player.isOnGround() && bot.player.getVelocity().y < -0.08;
@@ -304,6 +318,10 @@ public class CombatBehavior implements Behavior {
         } else {
             tactic = Brain.Tactic.NEUTRAL;
         }
+        // Tarcza w górze, dopóki cios się ładuje; opuszczamy ją tuż przed uderzeniem
+        boolean guard = (rival || lava) && !ready && !breaker && !followUp && dist <= 3.8;
+        if (guard) raiseShield(bot);
+        else lowerShield(bot);
         // Stun po zbiciu tarczy: bez czekania na naładowanie
         if (followUp && returnSlot < 0) {
             followUp = false;
@@ -342,7 +360,11 @@ public class CombatBehavior implements Behavior {
                     visibleTicks, tactic, bot.player.getInventory().getSelectedSlot() + 1));
         }
 
-        if (rival) {
+        if (lava) { // w lawie bez przerwy napieramy
+            bot.input.forward = dist > 1.8;
+            bot.input.sprint = true;
+            bot.input.jump = t.getY() >= bot.player.getY() - 0.5;
+        } else if (rival) {
             duelMove(bot, dist);
             // Jump reset: skok w ticku dostania ciosu zmniejsza odrzut. W kontrze wolimy odskoczyć
             if (bot.player.hurtTime >= 9 && bot.player.isOnGround() && tactic != Brain.Tactic.KONTRA

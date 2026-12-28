@@ -9,6 +9,9 @@ import pl.aibot.util.Look;
 public class EatBehavior implements Behavior {
     private boolean eating;
     private int ticks, retryDelay;
+    private net.minecraft.util.math.Vec3d enemyPos;
+    private LivingEntity watched;
+    private long activeAt;
     private boolean recovering; // leczymy się: min. 2 porcje i co najmniej 6 serc
     private int portions;
 
@@ -16,6 +19,7 @@ public class EatBehavior implements Behavior {
 
     @Override
     public boolean canRun(BotController bot) {
+        watch(bot);
         if (eating) return true;
         if (retryDelay > 0) { retryDelay--; return false; }
         float hp = bot.player.getHealth();
@@ -25,7 +29,7 @@ public class EatBehavior implements Behavior {
             recovering = false;
             bot.retreatUntil = bot.world.getTime() + 100; // po leczeniu 5 s ucieczki
         }
-        if (preGap(bot)) return true;
+        if (preGap(bot) || weaker(bot)) return true;
         int food = bot.player.getHungerManager().getFoodLevel();
         LivingEntity t = bot.sensors.threat;
         // W walce leczy się wcześniej (złote jabłko, mikstura)
@@ -35,6 +39,34 @@ public class EatBehavior implements Behavior {
         if (t != null && hp > 8 && bot.player.squaredDistanceTo(t) < 16) return false;
         if (hp <= 8 && bot.inventory.hasHeal(bot)) return true;
         return (food <= 14 || (hp < 14 && food < 20)) && bot.inventory.hasFood(bot);
+    }
+
+    @Override public void newWorld() { watched = null; enemyPos = null; activeAt = 0; }
+
+    /** Zapamiętuje, kiedy przeciwnik ostatnio coś robił: bił, strzelał lub się zbliżał. */
+    private void watch(BotController bot) {
+        LivingEntity t = bot.sensors.target;
+        if (t == null) { watched = null; return; }
+        long now = bot.world.getTime();
+        var pos = t.getEntityPos();
+        var me = bot.player.getEntityPos();
+        if (t != watched || t.handSwinging || t.isUsingItem() || bot.player.hurtTime > 0
+                || enemyPos.distanceTo(me) - pos.distanceTo(me) > 0.08) activeAt = now;
+        watched = t;
+        enemyPos = pos;
+    }
+
+    private boolean passive(BotController bot) {
+        return watched != null && bot.world.getTime() - activeAt >= 30; // 1,5 s bezczynności
+    }
+
+    /** Gracz ma wyraźnie (o 2 serca) więcej HP, a my mamy złote jabłko. */
+    private boolean weaker(BotController bot) {
+        if (!(bot.sensors.target instanceof net.minecraft.entity.player.PlayerEntity t)) return false;
+        return t.getHealth() + t.getAbsorptionAmount()
+                - bot.player.getHealth() - bot.player.getAbsorptionAmount() >= 4
+                && !bot.player.hasStatusEffect(net.minecraft.entity.effect.StatusEffects.REGENERATION)
+                && SurvivalBehavior.find(bot, net.minecraft.item.Items.GOLDEN_APPLE) >= 0;
     }
 
     /** Gapple na zapas w meczu, gdy przeciwnik jest jeszcze daleko. */
@@ -49,7 +81,7 @@ public class EatBehavior implements Behavior {
     @Override
     public void tick(BotController bot) {
         if (!eating) {
-            boolean healing = (recovering || bot.player.getHealth() <= 12 || preGap(bot)) && bot.inventory.hasHeal(bot);
+            boolean healing = (recovering || bot.player.getHealth() <= 12 || preGap(bot) || weaker(bot)) && bot.inventory.hasHeal(bot);
             if (!bot.inventory.selectConsumable(bot, healing)) { retryDelay = 20; return; }
             bot.interaction.interactItem(bot.player, Hand.MAIN_HAND);
             if (!bot.player.isUsingItem()) { retryDelay = 20; return; }
@@ -66,7 +98,11 @@ public class EatBehavior implements Behavior {
         LivingEntity t = bot.sensors.threat;
         if (t != null && bot.player.squaredDistanceTo(t) < 100) {
             Look.at(bot.player, t.getEyePos(), 30f);
-            bot.navigator.fleeFrom(bot, t.getEntityPos());
+            // Bierny przeciwnik albo walka w lawie: nie uciekamy, jemy idąc na niego
+            if (passive(bot) || SurvivalBehavior.lavaFight(bot, t)) {
+                bot.input.forward = bot.player.squaredDistanceTo(t) > 6;
+                if (bot.player.isInLava()) bot.input.jump = true;
+            } else bot.navigator.fleeFrom(bot, t.getEntityPos());
         }
     }
 

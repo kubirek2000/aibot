@@ -25,6 +25,7 @@ public class SurvivalBehavior implements Behavior {
 
     private boolean burning(BotController bot) {
         // Płonący, ale zdrowy bot bez wody w pobliżu walczy dalej (ogień sam zgaśnie)
+        if (fireProof(bot)) return false; // z Fire Resistance lawa i ogień nas nie ruszają
         return bot.player.isInLava() || (bot.player.isOnFire()
                 && bot.player.getHealth() <= 10 && !fightThroughFire(bot));
     }
@@ -95,9 +96,21 @@ public class SurvivalBehavior implements Behavior {
     }
 
     private boolean canDouse(BotController bot) {
-        return bot.player.isOnFire() && !fightThroughFire(bot) && bot.player.getHealth() <= 10 && !bot.player.isInLava() && !bot.player.isTouchingWater()
+        // Z Fire Resistance NIGDY nie polewamy się wodą (pajęczyny: stuckInWeb)
+        return !bot.player.hasStatusEffect(net.minecraft.entity.effect.StatusEffects.FIRE_RESISTANCE)
+                && bot.player.isOnFire() && !fightThroughFire(bot) && bot.player.getHealth() <= 10 && !bot.player.isInLava() && !bot.player.isTouchingWater()
                 && bot.player.isOnGround() && bot.world.getRegistryKey() != net.minecraft.world.World.NETHER
                 && find(bot, Items.WATER_BUCKET) >= 0;
+    }
+
+    /** Fire Resistance, któremu zostało jeszcze ponad 5 s. */
+    static boolean fireProof(BotController bot) {
+        var e = bot.player.getStatusEffect(net.minecraft.entity.effect.StatusEffects.FIRE_RESISTANCE);
+        return e != null && (e.isInfinite() || e.getDuration() > 100);
+    }
+
+    static boolean lavaFight(BotController bot, LivingEntity t) {
+        return t != null && bot.player.isInLava() && t.isInLava() && fireProof(bot);
     }
 
     static int find(BotController bot, Item item) {
