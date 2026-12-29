@@ -14,6 +14,7 @@ import java.util.TreeSet;
 public class BotConfig {
     public enum TargetMode { MOBS, PLAYERS, ALL, NONE }
     public enum Goal { IDLE, EXPLORE, GOTO, MINE, AUTO }
+    public enum Weapon { AUTO, MACE, SPEAR }
 
     public TargetMode targetMode = TargetMode.MOBS;
     public String follow;                 // nick śledzonego gracza lub null
@@ -21,6 +22,7 @@ public class BotConfig {
     public BlockPos gotoPos;
     public String mineId;                 // np. minecraft:iron_ore
     public int mineRemaining;
+    public Weapon weapon = Weapon.AUTO;   // ./aibron: czym walczyć
     public boolean breakObstacles = true; // czy wolno wykopywać przeszkody
 
     public boolean focus;                 // tylko walka: bez kopania i słupków

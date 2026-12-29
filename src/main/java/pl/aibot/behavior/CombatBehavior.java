@@ -4,6 +4,7 @@ import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.mob.CreeperEntity;
 import net.minecraft.util.Hand;
 import net.minecraft.block.Blocks;
+import net.minecraft.component.DataComponentTypes;
 import net.minecraft.item.Items;
 import net.minecraft.registry.tag.ItemTags;
 import net.minecraft.util.math.Direction;
@@ -22,6 +23,10 @@ import pl.aibot.util.Sensors;
 /** Podchodzenie, krążenie i ciosy z zachowaniem cooldownu. */
 public class CombatBehavior implements Behavior {
     private static final double ATTACK_REACH = 2.95;
+    private static final double JAB_MIN = 2.1, JAB_REACH = 4.3; // zasięg pchnięcia włócznią
+    private boolean jumping, charging;       // skok z wind charge, szarża włócznią
+    private int chargeTicks;
+    private long smashUntil, nextSmash, nextCharge;
     private int ticks;
     private static final int REACTION = 5;          // czas reakcji w tickach (0,25 s)
     private static final long MEMORY = 200;         // 10 s szukania po zgubieniu celu
@@ -52,6 +57,8 @@ public class CombatBehavior implements Behavior {
         last = null;
         water = trap = null;
         followUp = false;
+        jumping = charging = false;
+        smashUntil = nextSmash = nextCharge = 0;
         aim.reset();
         readyTicks = visibleTicks = 0;
     }
@@ -145,9 +152,9 @@ public class CombatBehavior implements Behavior {
     }
 
     /** Czy celownik naprawdę leży na przeciwniku i nie zasłania go żaden blok. */
-    private boolean aimingAt(BotController bot, LivingEntity t) {
+    private boolean aimingAt(BotController bot, LivingEntity t, double reach) {
         Vec3d eye = bot.player.getEyePos();
-        Vec3d end = eye.add(bot.player.getRotationVec(1f).multiply(3.0));
+        Vec3d end = eye.add(bot.player.getRotationVec(1f).multiply(reach + 0.05));
         var point = t.getBoundingBox().raycast(eye, end);
         return point.isPresent() && bot.world.raycast(new RaycastContext(eye, point.get(),
                 RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, bot.player))
@@ -171,6 +178,8 @@ public class CombatBehavior implements Behavior {
     @Override
     public void stop(BotController bot) {
         lowerShield(bot);
+        stopCharge(bot);
+        jumping = false;
         bot.breaker.stop(bot);
         chase.reset();
         swapBack(bot);
@@ -189,6 +198,92 @@ public class CombatBehavior implements Behavior {
         return -1;
     }
 
+    private static boolean holdsSpear(BotController bot) {
+        return bot.player.getMainHandStack().contains(DataComponentTypes.PIERCING_WEAPON);
+    }
+
+    /** Zwykły cios; włócznią trzeba pchnąć osobną akcją, bo serwer ignoruje nią zwykły atak. */
+    private void strike(BotController bot, LivingEntity t) {
+        var spear = bot.player.getMainHandStack().get(DataComponentTypes.PIERCING_WEAPON);
+        if (spear != null) bot.interaction.attackWithPiercingWeapon(spear);
+        else bot.interaction.attackEntity(bot.player, t);
+    }
+
+    private static int swordSlot(BotController bot) {
+        for (int i = 0; i < 9; i++) {
+            if (bot.player.getInventory().getStack(i).isIn(ItemTags.SWORDS)) return i;
+        }
+        return -1;
+    }
+
+    /** Wind charge pod nogi w skoku, potem spadamy na przeciwnika z maczugą. */
+    private boolean windSmash(BotController bot, LivingEntity t) {
+        long now = bot.world.getTime();
+        if (jumping) { // drugi tick: jesteśmy w powietrzu, rzucamy pod siebie
+            jumping = false;
+            if (!SurvivalBehavior.hold(bot, Items.WIND_CHARGE)) return false;
+            bot.player.setPitch(90f);
+            bot.input.jump = true;
+            bot.interaction.interactItem(bot.player, Hand.MAIN_HAND);
+            bot.inventory.selectWeapon(bot);
+            smashUntil = now + 60;
+            nextSmash = now + 120;
+            return true;
+        }
+        if (now < nextSmash || visibleTicks <= REACTION || !bot.player.isOnGround()
+                || bot.player.isTouchingWater() || bot.player.getHealth() <= 8
+                || Math.hypot(t.getX() - bot.player.getX(), t.getZ() - bot.player.getZ()) > 3.5
+                || Math.abs(t.getY() - bot.player.getY()) > 1.5
+                || SurvivalBehavior.find(bot, Items.MACE) < 0
+                || SurvivalBehavior.find(bot, Items.WIND_CHARGE) < 0) return false;
+        for (int up = 2; up <= 6; up++) { // pod sufitem nie ma sensu
+            if (!bot.world.getBlockState(bot.player.getBlockPos().up(up)).isAir()) return false;
+        }
+        lowerShield(bot);
+        bot.input.jump = true;
+        jumping = true;
+        return true;
+    }
+
+    /** Szarża włócznią: z daleka biegniemy na przeciwnika, trzymając PPM. */
+    private boolean spearCharge(BotController bot, LivingEntity t, double gap) {
+        long now = bot.world.getTime();
+        if (!charging) {
+            if (now < nextCharge || visibleTicks <= REACTION || gap < 6 || gap > 14
+                    || Math.abs(t.getY() - bot.player.getY()) > 1.5 || !bot.player.isOnGround()
+                    || bot.player.getHealth() <= 8 || !clearAhead(bot, t)) return false;
+            lowerShield(bot);
+            bot.inventory.selectWeapon(bot);
+            if (!holdsSpear(bot)) return false;
+            bot.interaction.interactItem(bot.player, Hand.MAIN_HAND);
+            if (!bot.player.isUsingItem()) return false;
+            charging = true;
+            chargeTicks = 0;
+        }
+        if (!bot.player.isUsingItem() || ++chargeTicks > 50 || gap < 2 || !clearAhead(bot, t)) {
+            stopCharge(bot);
+            return false;
+        }
+        Look.at(bot.player, t.getBoundingBox().getCenter(), 25f);
+        bot.input.use = bot.input.forward = bot.input.sprint = true;
+        return true;
+    }
+
+    private boolean clearAhead(BotController bot, LivingEntity t) {
+        Vec3d dir = t.getEntityPos().subtract(bot.player.getEntityPos()).multiply(1, 0, 1).normalize();
+        BlockPos next = BlockPos.ofFloored(bot.player.getEntityPos().add(dir.multiply(1.2)).add(0, 0.1, 0));
+        return bot.player.canSee(t) && (Terrain.safeToStep(bot.world, next) || Terrain.safeToStep(bot.world, next.up()));
+    }
+
+    private void stopCharge(BotController bot) {
+        if (!charging) return;
+        charging = false;
+        if (bot.world == null || bot.player == null || bot.interaction == null) return;
+        nextCharge = bot.world.getTime() + 60;
+        if (bot.player.isUsingItem()) bot.interaction.stopUsingItem(bot.player);
+        bot.input.use = false;
+    }
+
     /**
      * Attribute swap: zmiana na siekierę i cios w tym samym ticku. Serwer liczy jeszcze
      * obrażenia i naładowanie miecza, a siekiera wyłącza tarczę.
@@ -203,11 +298,11 @@ public class CombatBehavior implements Behavior {
             bot.player.getInventory().setSelectedSlot(swap);
             returnSlot = held; // wracamy w następnym ticku
         }
-        bot.interaction.attackEntity(bot.player, t);
+        strike(bot, t);
     }
 
     /** Ruch w walce z graczem: W/S zależnie od dystansu i s-tapu, A/D to strafe. */
-    private void duelMove(BotController bot, double dist) {
+    private void duelMove(BotController bot, double dist, boolean spear) {
         if (--strafeTicks <= 0) { // bok, prosto, bok...
             strafeSide = strafeSide == 0 ? (random.nextBoolean() ? 1 : -1) : 0;
             strafeTicks = 12 + random.nextInt((int) bot.learning.current[0]);
@@ -224,7 +319,7 @@ public class CombatBehavior implements Behavior {
             return;
         }
         // Zawsze napieramy: nie trzymamy dystansu i nie czekamy na cios przeciwnika
-        double wanted = tactic == Brain.Tactic.KARANIE ? 1.8 : 2.2;
+        double wanted = spear ? 3.3 : tactic == Brain.Tactic.KARANIE ? 1.8 : 2.2;
         if (dist > wanted) {
             bot.input.forward = true;
             bot.input.sprint = !critNext || tactic == Brain.Tactic.KARANIE;
@@ -281,15 +376,24 @@ public class CombatBehavior implements Behavior {
         // Daleko albo na innej wysokości: gonimy (kopanie i słupek)
         double gap = Sensors.reachDistance(bot, t);
         boolean lava = SurvivalBehavior.lavaFight(bot, t);
-        if (!lava && (gap > 5 || (gap > ATTACK_REACH && Math.abs(t.getY() - bot.player.getY()) >= 2))) {
+        boolean airSmash = bot.world.getTime() < smashUntil && !bot.player.isOnGround();
+        if (!lava && bot.config.weapon == BotConfig.Weapon.SPEAR && spearCharge(bot, t, gap)) {
+            chase.reset();
+            return;
+        }
+        if (!lava && !airSmash && (gap > 5 || (gap > ATTACK_REACH && Math.abs(t.getY() - bot.player.getY()) >= 2))) {
+            jumping = false;
             lowerShield(bot);
             chase.go(bot, t.getBlockPos());
             return;
         }
         chase.reset();
         bot.breaker.stop(bot);
+        if (!lava && bot.config.weapon == BotConfig.Weapon.MACE && windSmash(bot, t)) return;
         bot.inventory.selectWeapon(bot);
         ticks++;
+        boolean spear = holdsSpear(bot);
+        double reach = spear ? JAB_REACH : ATTACK_REACH;
 
         double dist = Sensors.reachDistance(bot, t);
         Vec3d watched = bot.gaze.combat(bot.player.getEyePos(), aimPoint(bot, t), bot.world.getTime());
@@ -298,6 +402,15 @@ public class CombatBehavior implements Behavior {
         // Siekiera lub maczuga zbije tarczę albo mocno uderzy: nie czekamy, atakujemy
         boolean breaker = t.getMainHandStack().isIn(ItemTags.AXES) || t.getMainHandStack().isOf(Items.MACE);
         boolean ready = bot.player.getAttackCooldownProgress(0.5f) >= (breaker && dist < 3.5 ? 0.8f : 0.95f);
+
+        // Włócznia pcha tylko z pełnym naładowaniem i nie z bliska
+        if (spear) ready = bot.player.getAttackCooldownProgress(0f) >= 1f
+                && Sensors.reachDistance(bot, t) >= JAB_MIN;
+        // Shield stun: tarcza w górze i mamy siekierę, więc bijemy od razu, bez ładowania
+        boolean stun = t.isBlocking() && axeSlot(bot) >= 0 && dist <= ATTACK_REACH;
+        if (stun) { ready = true; reach = ATTACK_REACH; }
+        // Spadanie z maczugą: nie bijemy w drodze w górę, uderzamy dopiero przy spadaniu
+        if (airSmash && !stun) ready = bot.player.fallDistance > 1.5;
 
         // Przy 4 sercach lub mniej nie skaczemy po kryty, tylko gramy s-tapem
         boolean low = bot.player.getHealth() <= 8;
@@ -315,34 +428,40 @@ public class CombatBehavior implements Behavior {
             tactic = Brain.Tactic.NEUTRAL;
         }
         // Tarcza w górze, dopóki cios się ładuje; opuszczamy ją tuż przed uderzeniem
-        boolean guard = (rival || lava) && !ready && !breaker && !followUp && dist <= 3.8;
+        boolean guard = !airSmash && (rival || lava) && !ready && !breaker && !followUp && dist <= 3.8;
         if (guard) raiseShield(bot);
         else lowerShield(bot);
         // Stun po zbiciu tarczy: bez czekania na naładowanie
         if (followUp && returnSlot < 0) {
             followUp = false;
             if (dist <= ATTACK_REACH) {
-                bot.interaction.attackEntity(bot.player, t);
+                int sword = spear ? swordSlot(bot) : -1; // włócznia nie jest jeszcze naładowana
+                if (sword >= 0) {
+                    returnSlot = bot.player.getInventory().getSelectedSlot();
+                    bot.player.getInventory().setSelectedSlot(sword);
+                }
+                strike(bot, t);
                 bot.player.swingHand(Hand.MAIN_HAND);
             }
         }
         // Cios czeka za długo: odpuszczamy kryta i nie wymagamy idealnego celownika
-        readyTicks = ready && dist <= ATTACK_REACH + 0.3 ? readyTicks + 1 : 0;
+        readyTicks = ready && dist <= reach + 0.3 ? readyTicks + 1 : 0;
         boolean overdue = readyTicks > 2; // nie czekamy na idealnego kryta
-        if (overdue) crit = false;
+        if (overdue || airSmash || stun || spear) crit = false;
         if (crit && ready && dist <= ATTACK_REACH) {
             bot.player.setSprinting(false);
             if (bot.player.isOnGround()) bot.input.jump = true;
         }
 
-        if (dist <= ATTACK_REACH && ready && (!crit || falling) && visibleTicks > REACTION
-                && bot.world.getTime() >= nextAttack
+        if (dist <= reach && ready && (!crit || falling) && visibleTicks > REACTION
+                && (stun || airSmash || bot.world.getTime() >= nextAttack)
                 && (aim.missing() ? aimError < 8f // pudło: czekamy, aż kamera zjedzie obok
-                        : !bot.gaze.distracted() && aimingAt(bot, t))) {
+                        : !bot.gaze.distracted() && aimingAt(bot, t, reach))) {
             readyTicks = 0;
             if (!aim.missing()) { // przy pudle tylko zamach w powietrze
                 hit(bot, t);
                 if (rival) stapTicks = STAP_TICKS;
+                if (airSmash) smashUntil = 0;
             }
             nextAttack = bot.world.getTime() + 8 + random.nextInt(5);
             bot.player.swingHand(Hand.MAIN_HAND);
@@ -352,7 +471,7 @@ public class CombatBehavior implements Behavior {
 
         if (bot.config.debug && bot.world.getTime() % 20 == 0) {
             BotController.say(String.format("dystans %.2f | naładowanie %.2f | celownik %s (błąd %.0f) | widzi %d | %s | slot %d",
-                    dist, bot.player.getAttackCooldownProgress(0.5f), aimingAt(bot, t) ? "tak" : "nie", aimError,
+                    dist, bot.player.getAttackCooldownProgress(0.5f), aimingAt(bot, t, reach) ? "tak" : "nie", aimError,
                     visibleTicks, tactic, bot.player.getInventory().getSelectedSlot() + 1));
         }
 
@@ -361,8 +480,10 @@ public class CombatBehavior implements Behavior {
             bot.input.forward = dist > 1.8;
             bot.input.sprint = true;
             bot.input.jump = t.getY() >= bot.player.getY() - 0.5;
+        } else if (airSmash) { // w locie sterujemy nad przeciwnika
+            bot.input.forward = Math.hypot(t.getX() - bot.player.getX(), t.getZ() - bot.player.getZ()) > 0.8;
         } else if (rival) {
-            duelMove(bot, dist);
+            duelMove(bot, dist, spear);
             if (airborne && crit) bot.input.sprint = false;
         } else if (t instanceof CreeperEntity && !ready) {
             bot.navigator.backOff(bot, t.getEntityPos());    // hit & run

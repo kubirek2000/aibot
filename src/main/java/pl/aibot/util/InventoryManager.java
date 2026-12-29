@@ -18,6 +18,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.registry.Registries;
 import net.minecraft.screen.slot.SlotActionType;
+import pl.aibot.core.BotConfig;
 import pl.aibot.core.BotController;
 
 import java.util.Set;
@@ -201,6 +202,7 @@ public class InventoryManager {
 
     public void selectWeapon(BotController bot) {
         PlayerInventory inv = bot.player.getInventory();
+        if (selectPreferred(bot)) return;
         // Najpierw najlepsza broń z paska; przy remisie zawsze ta bardziej po lewej
         int slot = -1;
         double top = 0;
@@ -221,6 +223,25 @@ public class InventoryManager {
             ItemStack s = inv.getStack(i);
             if (!s.isOf(Items.BOW) && !s.isOf(Items.CROSSBOW)) { inv.setSelectedSlot(i); return; }
         }
+    }
+
+    private static final int SPECIAL = 5; // slot dla maczugi/włóczni z plecaka
+
+    /** Maczuga lub włócznia wybrana przez ./aibron. Gdy jej brak, zostaje zwykła broń. */
+    private boolean selectPreferred(BotController bot) {
+        if (bot.config.weapon == BotConfig.Weapon.AUTO) return false;
+        boolean mace = bot.config.weapon == BotConfig.Weapon.MACE;
+        PlayerInventory inv = bot.player.getInventory();
+        int slot = best(inv, s -> !nearlyBroken(s) && (mace ? s.isOf(Items.MACE)
+                : s.contains(DataComponentTypes.PIERCING_WEAPON)) ? 1 + s.getEnchantments().getSize() : 0);
+        if (slot < 0) return false;
+        if (slot >= 9) {
+            if (bot.player.currentScreenHandler != bot.player.playerScreenHandler) return false;
+            swap(bot, screenSlot(slot), SPECIAL);
+            slot = SPECIAL;
+        }
+        inv.setSelectedSlot(slot);
+        return true;
     }
 
     public void selectTool(BotController bot, BlockState state) {

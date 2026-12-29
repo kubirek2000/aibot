@@ -92,11 +92,23 @@ public final class ChatCommands {
                 cfg.traps = arg.equalsIgnoreCase("on");
                 BotController.say("Pajęczyny i lawa: " + (cfg.traps ? "WŁĄCZONE" : "WYŁĄCZONE (./aipulapki on|off)"));
             }
+            case "./aibron" -> {
+                switch (arg.toLowerCase(Locale.ROOT)) {
+                    case "auto" -> cfg.weapon = BotConfig.Weapon.AUTO;
+                    case "mace", "maczuga" -> cfg.weapon = BotConfig.Weapon.MACE;
+                    case "spear", "wlocznia", "włócznia" -> cfg.weapon = BotConfig.Weapon.SPEAR;
+                    default -> {
+                        BotController.say("Użycie: ./aibron <auto|mace|spear>");
+                        return;
+                    }
+                }
+                BotController.say("Broń: " + cfg.weapon);
+            }
             case "./aipvp" -> bot.pvp(!arg.equalsIgnoreCase("off"));
             case "./aiprogress" -> bot.progress(!arg.equalsIgnoreCase("off"));
             case "./aistats" -> BotController.say(bot.learning.stats());
             case "./aigoal" -> goal(cfg, a);
-            default -> BotController.say("Komendy: ./aigui ./aion ./aioff ./aistatus ./aitarget ./aifollow ./aigoal ./aitrust ./aimode ./aiqueue ./aiduel ./aipvp ./aiprogress ./aidebug ./aiauto ./ailuk ./aipulapki ./aiwybuchy");
+            default -> BotController.say("Komendy: ./aigui ./aion ./aioff ./aistatus ./aitarget ./aifollow ./aigoal ./aitrust ./aimode ./aiqueue ./aiduel ./aipvp ./aiprogress ./aidebug ./aiauto ./ailuk ./aipulapki ./aiwybuchy ./aibron");
         }
     }
 

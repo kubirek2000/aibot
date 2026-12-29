@@ -13,13 +13,13 @@ import pl.aibot.util.Look;
 
 /** Najwyższy priorytet: lawa, ogień, tonięcie, duszenie, creeper, ucieczka przy niskim HP. */
 public class SurvivalBehavior implements Behavior {
-    private int waterTicks; // > 0: wylaliśmy wodę i czekamy, żeby ją zebrać
+    private final WaterPlacer water = new WaterPlacer();
 
     @Override public BotState state() { return BotState.PRZETRWANIE; }
 
     @Override
     public boolean canRun(BotController bot) {
-        return waterTicks > 0 || canDouse(bot) || stuckInWeb(bot) || burning(bot) || drowning(bot) || bot.player.isInsideWall()
+        return water.busy() || canDouse(bot) || stuckInWeb(bot) || burning(bot) || drowning(bot) || bot.player.isInsideWall()
                 || bot.sensors.fusingCreeper != null || mustRetreat(bot);
     }
 
@@ -51,15 +51,10 @@ public class SurvivalBehavior implements Behavior {
     @Override
     public void tick(BotController bot) {
         if (!bot.player.isInsideWall()) bot.breaker.stop(bot);
-        if (waterTicks > 0) { // po chwili zbieramy wodę z powrotem do wiadra
-            bot.player.setPitch(90f);
-            if (--waterTicks == 0 && hold(bot, Items.BUCKET)) bot.interaction.interactItem(bot.player, Hand.MAIN_HAND);
-        } else if (canDouse(bot) || stuckInWeb(bot)) {
-            if (hold(bot, Items.WATER_BUCKET)) {
-                bot.player.setPitch(90f);
-                bot.interaction.interactItem(bot.player, Hand.MAIN_HAND);
-                waterTicks = 15;
-            }
+        boolean web = stuckInWeb(bot);
+        if (!water.busy() && (canDouse(bot) || web)) water.start(bot, web);
+        if (water.busy()) {
+            water.tick(bot);
         } else if (bot.sensors.fusingCreeper != null) {
             bot.navigator.fleeFrom(bot, bot.sensors.fusingCreeper.getEntityPos());
         } else if (bot.player.isInsideWall()) {
@@ -141,5 +136,7 @@ public class SurvivalBehavior implements Behavior {
         return found;
     }
 
-    @Override public void stop(BotController bot) { bot.breaker.stop(bot); waterTicks = 0; }
+    @Override public void stop(BotController bot) { bot.breaker.stop(bot); water.reset(); }
+
+    @Override public void newWorld() { water.reset(); }
 }
