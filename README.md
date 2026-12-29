@@ -12,6 +12,7 @@ Wrzuć go do `.minecraft/mods/` razem z Fabric API 1.21.11.
     ./aion  ./aioff  ./aistatus
     ./aipulapki on|off (pajęczyny i lawa, domyślnie wyłączone)
     ./ailuk on|off    (łuk i kusza, domyślnie wyłączone)
+    ./aipvp on|off    (walka z graczami ze wszystkimi dodatkami: pajęczyny, lawa, łuk, maczuga, włócznia)
     ./aibron auto|mace|spear (maczuga skacze z wind charge, włócznia pcha i szarżuje)
     ./aiauto on|off   (sam włącza walkę w meczu, usypia w lobby)
     ./aitarget mobs|players|all|none

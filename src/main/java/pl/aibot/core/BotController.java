@@ -71,6 +71,7 @@ public class BotController {
         enabled = false;
         duels.stop(this);
         if (config.pvp) config.targetMode = BotConfig.TargetMode.MOBS;
+        pvpExtras(false);
         config.pvp = false;
         resetActions();
         say("Bot WYŁĄCZONY (" + reason + ")");
@@ -167,6 +168,7 @@ public class BotController {
             config.focus = false;          // w pościgu wolno kopać i budować słupek
             config.breakObstacles = true;
         }
+        pvpExtras(on);
         config.pvp = on;
         if (on) config.progress = false;
         config.targetMode = on ? BotConfig.TargetMode.PLAYERS : BotConfig.TargetMode.MOBS;
@@ -174,11 +176,30 @@ public class BotController {
         say(on ? "Tryb PvP: WŁĄCZONY (wyłącz: ./aipvp off)" : "Tryb PvP: WYŁĄCZONY");
     }
 
+    private boolean oldTraps, oldBow, oldBlast;
+
+    /** ./aipvp włącza wszystkie dodatki do walki; po wyłączeniu wracają poprzednie ustawienia. */
+    private void pvpExtras(boolean on) {
+        if (on) {
+            if (!config.pvp) { // nie nadpisujemy zapisu przy drugim ./aipvp
+                oldTraps = config.traps;
+                oldBow = config.bow;
+                oldBlast = config.blast;
+            }
+            config.traps = config.bow = config.blast = true;
+        } else if (config.pvp) {
+            config.traps = oldTraps;
+            config.bow = oldBow;
+            config.blast = oldBlast;
+        }
+    }
+
     /** Zbieranie jedzenia i sprzętu; z graczami nie walczy. */
     public void progress(boolean on) {
         if (on) {
             duels.stop(this);
             enable();
+            pvpExtras(false);
             config.pvp = false;
             config.follow = null;
             config.focus = false;

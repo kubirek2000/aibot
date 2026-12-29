@@ -209,6 +209,15 @@ public class CombatBehavior implements Behavior {
         else bot.interaction.attackEntity(bot.player, t);
     }
 
+    private static void selectSpear(BotController bot) {
+        for (int i = 0; i < 9; i++) {
+            if (bot.player.getInventory().getStack(i).contains(DataComponentTypes.PIERCING_WEAPON)) {
+                bot.player.getInventory().setSelectedSlot(i);
+                return;
+            }
+        }
+    }
+
     private static int swordSlot(BotController bot) {
         for (int i = 0; i < 9; i++) {
             if (bot.player.getInventory().getStack(i).isIn(ItemTags.SWORDS)) return i;
@@ -254,6 +263,7 @@ public class CombatBehavior implements Behavior {
                     || bot.player.getHealth() <= 8 || !clearAhead(bot, t)) return false;
             lowerShield(bot);
             bot.inventory.selectWeapon(bot);
+            if (bot.config.weapon == BotConfig.Weapon.AUTO) selectSpear(bot);
             if (!holdsSpear(bot)) return false;
             bot.interaction.interactItem(bot.player, Hand.MAIN_HAND);
             if (!bot.player.isUsingItem()) return false;
@@ -377,7 +387,8 @@ public class CombatBehavior implements Behavior {
         double gap = Sensors.reachDistance(bot, t);
         boolean lava = SurvivalBehavior.lavaFight(bot, t);
         boolean airSmash = bot.world.getTime() < smashUntil && !bot.player.isOnGround();
-        if (!lava && bot.config.weapon == BotConfig.Weapon.SPEAR && spearCharge(bot, t, gap)) {
+        boolean auto = bot.config.pvp && bot.config.weapon == BotConfig.Weapon.AUTO;
+        if (!lava && (bot.config.weapon == BotConfig.Weapon.SPEAR || auto) && spearCharge(bot, t, gap)) {
             chase.reset();
             return;
         }
@@ -389,7 +400,10 @@ public class CombatBehavior implements Behavior {
         }
         chase.reset();
         bot.breaker.stop(bot);
-        if (!lava && bot.config.weapon == BotConfig.Weapon.MACE && windSmash(bot, t)) return;
+        // W ./aipvp (broń auto) skaczemy, gdy maczuga leży na pasku: cios podmienia ją w locie
+        int mace = SurvivalBehavior.find(bot, Items.MACE);
+        if (!lava && (bot.config.weapon == BotConfig.Weapon.MACE || (auto && mace >= 0 && mace < 9))
+                && windSmash(bot, t)) return;
         bot.inventory.selectWeapon(bot);
         ticks++;
         boolean spear = holdsSpear(bot);
