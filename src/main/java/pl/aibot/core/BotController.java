@@ -38,7 +38,7 @@ public class BotController {
     private final RepairBehavior repair = new RepairBehavior();
     public long retreatUntil;             // do kiedy uciekamy (czas świata)
     public final Learning learning = new Learning();
-    private boolean enabled;
+    private boolean enabled, dead;
     private Behavior active;
     private ClientWorld lastWorld;
 
@@ -104,11 +104,21 @@ public class BotController {
         awayTicks = 0;
 
         if (player.getHealth() <= 0) {
+            if (config.progress && !duels.active() && !toggle.on()) {
+                if (!dead) { // raz na śmierć
+                    auto.died(this);
+                    resetActions();
+                    dead = true;
+                }
+                player.requestRespawn();
+                return;
+            }
             if (duels.active()) { duels.botDied(this); return; }
             learning.botDied(world.getTime());
             if (toggle.on()) { toggle.stopFight(this, "śmierć"); player.requestRespawn(); return; }
             disable("śmierć postaci"); return;
         }
+        dead = false;
         if (player.isSpectator() && !duels.active() && !toggle.on()) { disable("tryb obserwatora"); return; }
         if (world != lastWorld) {
             resetActions();

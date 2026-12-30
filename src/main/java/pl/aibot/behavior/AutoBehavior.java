@@ -21,6 +21,7 @@ import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.LightType;
 import net.minecraft.world.Heightmap;
 import pl.aibot.core.*;
 import pl.aibot.core.BotConfig.Goal;
@@ -76,6 +77,99 @@ public class AutoBehavior implements Behavior {
 
     @Override public BotState state() { return BotState.AUTO; }
 
+    private static final int IDLE_LIMIT = 200;      // 10 s w jednym miejscu bez efektu
+    private static final int BARREN_LIMIT = 2400;   // 2 min bez nowych przedmiotów
+    private Vec3d anchor;
+    private int idleTicks, barrenTicks, relocateTicks, lastItems = -1;
+    private BlockPos cave, death;
+    private int caveTicks;
+    private long nextCaveScan, deathUntil;
+    private net.minecraft.registry.RegistryKey<net.minecraft.world.World> deathWorld;
+    private final Set<BlockPos> visitedCaves = new HashSet<>();
+
+    /** Po śmierci w trybie progresu: wróć po rzeczy, zanim znikną (5 min). */
+    public void died(BotController bot) {
+        BlockPos p = bot.player.getBlockPos();
+        death = bot.player.isInLava() || p.getY() < bot.world.getBottomY() ? null : p; // z lawy i pustki nie ma czego zbierać
+        deathWorld = bot.world.getRegistryKey();
+        deathUntil = bot.world.getTime() + 6000;
+    }
+
+    private boolean recover(BotController bot) {
+        if (death == null) return false;
+        if (bot.world.getRegistryKey() != deathWorld) return false;
+        if (bot.world.getTime() > deathUntil || bot.navigator.goTo(bot, death, 1.5, true)) {
+            death = null;
+            return false;
+        }
+        announce("Wracam po rzeczy");
+        return true;
+    }
+
+    /**
+     * Strażnik zacięć: gdy stoimy w miejscu i nic nie kopiemy, porzucamy cel i idziemy gdzie indziej.
+     * Zwraca true, gdy przejął sterowanie.
+     */
+    private boolean unstick(BotController bot) {
+        if (relocateTicks > 0) {
+            relocateTicks--;
+            wander(bot);
+            return true;
+        }
+        int items = count(bot, s -> true);
+        barrenTicks = items != lastItems ? 0 : barrenTicks + 1;
+        lastItems = items;
+        Vec3d pos = bot.player.getEntityPos();
+        // Otwarty stół i piec (przetapianie) to nie jest zacięcie
+        boolean working = isCrafting() || bot.breaker.isBreaking();
+        if (anchor == null || working || pos.squaredDistanceTo(anchor) > 4) {
+            anchor = pos;
+            idleTicks = 0;
+        } else {
+            idleTicks++;
+        }
+        if (idleTicks < IDLE_LIMIT && (barrenTicks < BARREN_LIMIT || isCrafting())) return false;
+        relocateTicks = barrenTicks >= BARREN_LIMIT ? 400 : 120;
+        if (target != null) skipped.add(target);
+        close(bot);
+        bot.breaker.stop(bot);
+        bot.navigator.reset();
+        target = step = wander = cave = null;
+        climbing = false;
+        pickupTicks = 0;
+        digDir = digDir.rotateYClockwise();
+        anchor = null;
+        idleTicks = barrenTicks = 0;
+        lastMessage = "";
+        announce("Utknąłem, zmieniam miejsce");
+        return true;
+    }
+
+    /** Idziemy do nowej, ciemnej jaskini w okolicy; false, gdy żadnej nie widać. */
+    private boolean explore(BotController bot) {
+        if (cave == null) {
+            if (bot.world.getTime() < nextCaveScan) return false;
+            nextCaveScan = bot.world.getTime() + 100;
+            BlockPos o = bot.player.getBlockPos();
+            double top = Double.MAX_VALUE;
+            for (BlockPos p : BlockPos.iterate(o.add(-24, -16, -24), o.add(24, 4, 24))) {
+                double d = p.getSquaredDistance(o);
+                if (d >= top || d < 64 || bot.world.getLightLevel(LightType.SKY, p) > 0
+                        || !Terrain.standable(bot.world, p)
+                        || visitedCaves.contains(new BlockPos(p.getX() >> 3, p.getY() >> 3, p.getZ() >> 3))) continue;
+                top = d;
+                cave = p.toImmutable();
+            }
+            caveTicks = 0;
+            if (cave == null) return false;
+        }
+        if (++caveTicks > 200 || bot.navigator.goTo(bot, cave, 2, true)) {
+            visitedCaves.add(new BlockPos(cave.getX() >> 3, cave.getY() >> 3, cave.getZ() >> 3));
+            cave = null;
+        }
+        return true;
+    }
+
     @Override
     public boolean canRun(BotController bot) {
         return bot.config.goal == Goal.AUTO && bot.config.follow == null;
@@ -91,6 +185,7 @@ public class AutoBehavior implements Behavior {
     public void tick(BotController bot) {
         if (wait > 0) { wait--; return; }
         if (awaitingResult) { takeResult(bot); return; }
+        if (unstick(bot) || recover(bot)) return;
         floorY = Integer.MIN_VALUE;
 
         if (pickupTicks > 0) {
@@ -767,6 +862,7 @@ public class AutoBehavior implements Behavior {
             target = scan(bot, wanted, digIfMissing);
             targetTicks = 0;
             if (target == null) {
+                if (digIfMissing && explore(bot)) return; // najpierw jaskinie, potem kopanie
                 if (digIfMissing && bot.player.getBlockY() <= floorY) tunnel(bot);
                 else if (digIfMissing) digDown(bot);
                 else wander(bot);
@@ -897,6 +993,17 @@ public class AutoBehavior implements Behavior {
         enchanting = enchanted = false; // zdjęta zbroja wróci na miejsce
         step = null;
         target = null;
-        wander = null;
+        wander = cave = null;
+        anchor = null;
+        idleTicks = 0;
+    }
+
+    @Override
+    public void newWorld() {
+        skipped.clear();
+        visitedCaves.clear();
+        table = furnace = enchantTable = target = null;
+        relocateTicks = barrenTicks = 0;
+        nextCaveScan = 0;
     }
 }
