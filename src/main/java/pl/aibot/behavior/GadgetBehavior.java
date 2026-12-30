@@ -38,15 +38,17 @@ public class GadgetBehavior implements Behavior {
         if (drawing != null) return Action.SHOOT;
         if (bot.player.isUsingItem()) return Action.NONE; // nie przerywamy jedzenia
         long now = bot.world.getTime();
+        boolean sword = SurvivalBehavior.swordInHand(bot);
         LivingEntity t = bot.sensors.target;
         double dist = t == null ? Double.MAX_VALUE : bot.player.distanceTo(t);
         float hp = bot.player.getHealth();
 
         // Chcemy się leczyć, a przeciwnik stoi obok: wybijamy się w górę
-        if (now >= nextWind && hp <= 10 && dist < 4 && bot.player.isOnGround()
+        if (!sword && now >= nextWind && hp <= 10 && dist < 4 && bot.player.isOnGround()
                 && bot.inventory.hasHeal(bot) && has(bot, Items.WIND_CHARGE)) return Action.WIND;
+        if (bot.retreating()) return Action.NONE; // nie rzucamy pereł w stronę przeciwnika
         if (t == null || hp <= 12 || !bot.player.canSee(t)) return Action.NONE;
-        if (now >= nextPearl && dist > 16 && dist < 40 && has(bot, Items.ENDER_PEARL)) return Action.PEARL;
+        if (!sword && now >= nextPearl && dist > 16 && dist < 40 && has(bot, Items.ENDER_PEARL)) return Action.PEARL;
         if (now >= nextShot && dist > 16 && dist < 40 && !t.isBlocking() && rangedWeapon(bot) != null) {
             return Action.SHOOT;
         }

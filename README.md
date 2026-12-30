@@ -14,6 +14,9 @@ Wrzuć go do `.minecraft/mods/` razem z Fabric API 1.21.11.
     ./ailuk on|off    (łuk i kusza, domyślnie wyłączone)
     ./aipvp on|off    (walka z graczami ze wszystkimi dodatkami: pajęczyny, lawa, łuk, maczuga, włócznia)
     ./aiprogress on|off  (sam zdobywa sprzęt; po śmierci wraca po rzeczy. Netheru i smoka jeszcze nie ma)
+    Naprawa: poniżej 35% zbroi (z Mending) bot odskakuje i naprawia się butelkami XP do 75%.
+    Obrona: gdy przeciwnik jest wyżej po wind charge lub perle, tarcza albo ucieczka.
+    Z mieczem w ręce bot nie używa wind charge ani pereł.
     ./aibron auto|mace|spear (maczuga skacze z wind charge, włócznia pcha i szarżuje)
     ./aiauto on|off   (sam włącza walkę w meczu, usypia w lobby)
     ./aitarget mobs|players|all|none

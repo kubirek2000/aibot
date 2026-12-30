@@ -239,7 +239,7 @@ public class CombatBehavior implements Behavior {
             nextSmash = now + 120;
             return true;
         }
-        if (now < nextSmash || visibleTicks <= REACTION || !bot.player.isOnGround()
+        if (SurvivalBehavior.swordInHand(bot) || now < nextSmash || visibleTicks <= REACTION || !bot.player.isOnGround()
                 || bot.player.isTouchingWater() || bot.player.getHealth() <= 8
                 || Math.hypot(t.getX() - bot.player.getX(), t.getZ() - bot.player.getZ()) > 3.5
                 || Math.abs(t.getY() - bot.player.getY()) > 1.5
@@ -386,7 +386,11 @@ public class CombatBehavior implements Behavior {
         // Daleko albo na innej wysokości: gonimy (kopanie i słupek)
         double gap = Sensors.reachDistance(bot, t);
         boolean lava = SurvivalBehavior.lavaFight(bot, t);
-        boolean airSmash = bot.world.getTime() < smashUntil && !bot.player.isOnGround();
+        // Stun slam: jesteśmy w powietrzu nad przeciwnikiem i mamy maczugę na pasku
+        int slamSlot = SurvivalBehavior.find(bot, Items.MACE);
+        boolean dive = slamSlot >= 0 && slamSlot < 9 && bot.player.getY() - t.getY() > 1.15
+                && bot.player.getVelocity().y < 0 && gap < 4.8;
+        boolean airSmash = !bot.player.isOnGround() && (bot.world.getTime() < smashUntil || dive);
         boolean auto = bot.config.pvp && bot.config.weapon == BotConfig.Weapon.AUTO;
         if (!lava && (bot.config.weapon == BotConfig.Weapon.SPEAR || auto) && spearCharge(bot, t, gap)) {
             chase.reset();
@@ -450,6 +454,8 @@ public class CombatBehavior implements Behavior {
             followUp = false;
             if (dist <= ATTACK_REACH) {
                 int sword = spear ? swordSlot(bot) : -1; // włócznia nie jest jeszcze naładowana
+                // Stun slam: tarcza zbita siekierą, drugi cios w tym samym locie maczugą
+                if (bot.player.fallDistance > 1.5 && slamSlot >= 0 && slamSlot < 9) sword = slamSlot;
                 if (sword >= 0) {
                     returnSlot = bot.player.getInventory().getSelectedSlot();
                     bot.player.getInventory().setSelectedSlot(sword);

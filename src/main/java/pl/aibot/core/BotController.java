@@ -46,6 +46,7 @@ public class BotController {
     private final List<Behavior> behaviors = List.of(
             new ExplosionBehavior(),
             new SurvivalBehavior(),
+            new EvadeBehavior(),
             new PotionBehavior(),
             new GadgetBehavior(),
             new EatBehavior(),
@@ -220,6 +221,9 @@ public class BotController {
         config.goal = on ? BotConfig.Goal.AUTO : BotConfig.Goal.IDLE;
         say(on ? "Tryb progresu: WŁĄCZONY (wyłącz: ./aiprogress off)" : "Tryb progresu: WYŁĄCZONY");
     }
+
+    /** Zużyta zbroja: odskakujemy i naprawiamy zamiast atakować. */
+    public boolean retreating() { return repair.isActive(); }
 
     public String status() {
         BotState s = active == null ? BotState.BEZCZYNNY : active.state();

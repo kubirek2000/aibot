@@ -98,7 +98,7 @@ public class EatBehavior implements Behavior {
         LivingEntity t = bot.sensors.threat;
         if (t != null && bot.player.squaredDistanceTo(t) < 100) {
             // Bierny przeciwnik albo walka w lawie: nie uciekamy, jemy idąc na niego
-            if (passive(bot) || SurvivalBehavior.lavaFight(bot, t)) {
+            if (passive(bot) && !bot.retreating() || SurvivalBehavior.lavaFight(bot, t)) {
                 Look.at(bot.player, t.getEyePos(), 30f);
                 bot.input.forward = bot.player.squaredDistanceTo(t) > 6;
                 if (bot.player.isInLava()) bot.input.jump = true;

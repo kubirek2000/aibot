@@ -181,16 +181,28 @@ public class InventoryManager {
     }
 
     private int totemDelay;
+    private long airUntil;
 
-    /** Niskie życie: totem do drugiej ręki. Po wyleczeniu wraca tarcza. */
+    /** Widoczny gracz w powietrzu, wyraźnie wyżej: może spaść na nas z maczugą. */
+    private boolean airThreat(BotController bot) {
+        long now = bot.world.getTime();
+        // 1,5 kratki to więcej niż zwykły skok, więc skakanie w walce nas nie myli
+        if (bot.sensors.threat instanceof net.minecraft.entity.player.PlayerEntity p && !p.isOnGround()
+                && !p.isTouchingWater() && !p.isClimbing() && p.getY() - bot.player.getY() > 1.5
+                && bot.player.distanceTo(p) < 24) airUntil = now + 15;
+        return airUntil > now && airUntil - now <= 15;
+    }
+
+    /** Niskie życie albo przeciwnik nad nami: totem do drugiej ręki. Potem wraca tarcza. */
     public void totem(BotController bot) {
+        boolean air = airThreat(bot);
         if (totemDelay > 0) { totemDelay--; return; }
         if (bot.player.currentScreenHandler != bot.player.playerScreenHandler) return;
         float hp = bot.player.getHealth();
         ItemStack off = bot.player.getOffHandStack();
         Item wanted;
-        if (hp <= 8 && !off.isOf(Items.TOTEM_OF_UNDYING)) wanted = Items.TOTEM_OF_UNDYING;
-        else if (hp >= 14 && off.isOf(Items.TOTEM_OF_UNDYING)) wanted = Items.SHIELD;
+        if ((hp <= 8 || air) && !off.isOf(Items.TOTEM_OF_UNDYING)) wanted = Items.TOTEM_OF_UNDYING;
+        else if (!air && hp >= 14 && off.isOf(Items.TOTEM_OF_UNDYING)) wanted = Items.SHIELD;
         else return;
         int from = best(bot.player.getInventory(), s -> s.isOf(wanted) ? 1 : 0);
         if (from < 0) return;

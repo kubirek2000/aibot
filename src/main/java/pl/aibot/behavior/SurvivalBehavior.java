@@ -106,6 +106,11 @@ public class SurvivalBehavior implements Behavior {
         return t != null && bot.player.isInLava() && t.isInLava() && fireProof(bot);
     }
 
+    /** Z mieczem w ręce nie używamy wind charge ani pereł. */
+    static boolean swordInHand(BotController bot) {
+        return bot.player.getMainHandStack().isIn(net.minecraft.registry.tag.ItemTags.SWORDS);
+    }
+
     static int find(BotController bot, Item item) {
         for (int i = 0; i < 36; i++) if (bot.player.getInventory().getStack(i).isOf(item)) return i;
         return -1;
